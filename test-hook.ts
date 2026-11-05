@@ -1,32 +1,46 @@
 import handlerFactory from "./hooks/pre/fabric-exec-guard.ts";
+
 const handlers: [string, any][] = [];
 await handlerFactory({ on: (e: string, h: any) => handlers.push([e, h]) } as any);
 const h = handlers.find(([e]) => e === "tool_call")?.[1];
-const cases: [string, string][] = [
-  ["forward", 'omp.bash({cmd: "npm test -- --grep ls"})'],
-  ["forward-cd", 'omp.bash({cmd: "npm run build -- --cd x && ls"})'],
-  ["plain", 'omp.bash({cmd: "cd /x && ls"})'],
-  ["read-output", 'const p = JSON.parse((await omp.read({ path: "x" })).output);'],
-  ["read-ok", 'const p = JSON.parse(await omp.read({ path: "x" }));'],
-  ["py-json", 'omp.bash({cmd: "python tools/parse_log.py"})'],
-  ["py-mod", 'omp.bash({cmd: "python -m pytest"})'],
-  ["js-cdp", 'omp.bash({cmd: "bun R:/agent_tmp/macro-check.mjs"})'],
-  ["js-eval", 'omp.bash({cmd: "node -e process.exit(0)"})'],
-  ["sh-bash", 'omp.bash({cmd: "bash -c ls"})'],
-  ["sh-null", 'omp.bash({cmd: "adb logcat 2>$null"})'],
-  ["sh-env", 'omp.bash({cmd: "echo $env:PATH"})'],
-  ["sh-cmd", 'omp.bash({cmd: "echo %PATH%"})'],
-  ["sh-bslash", 'omp.bash({cmd: "ls C:\\Users\\unco"})'],
-  ["sh-fslash", 'omp.bash({cmd: "ls C:/Users/unco"})'],
-  ["sh-rel", 'omp.bash({cmd: "adb install app\\build\\outputs\\x.apk"})'],
-  ["sh-regex", 'omp.bash({cmd: "python -c foo\\b"})'],
-  ["svc-bad", 'omp.bash({ command: "bun run dev", name: "vite", ready: { port: 5173 } })'],
-  ["svc-ok", 'omp.bash({ command: "bun run dev", async: true })'],
-  ["edit-hashline", 'omp.edit({ input: "[a.ts#A1B2] PUT 1.=1: +hi" })'],
-  ["edit-bare", 'omp.edit("[a.ts#A1B2] PUT")'],
-  ["edit-replace", 'omp.edit({ path: "a.ts", old_string: "a", new_string: "b" })'],
+
+// [name, code, expected] — expected "-" = no hit, otherwise a substring of the injected message.
+const cases: [string, string, string][] = [
+  ["forward", 'omp.bash({cmd: "npm test -- --grep ls"})', "-"],
+  ["forward-cd", 'omp.bash({cmd: "npm run build -- --cd x && ls"})', "chain"],
+  ["plain", 'omp.bash({cmd: "cd /x && ls"})', "cwd"],
+  ["read-output", 'const p = JSON.parse((await omp.read({ path: "x" })).output);', "omp.read"],
+  ["read-ok", 'const p = JSON.parse(await omp.read({ path: "x" }));', "-"],
+  ["py-json", 'omp.bash({cmd: "python tools/parse_log.py"})', "print JSON"],
+  ["py-mod", 'omp.bash({cmd: "python -m pytest"})', "-"],
+  ["js-cdp", 'omp.bash({cmd: "bun R:/agent_tmp/macro-check.mjs"})', "print JSON"],
+  ["js-eval", 'omp.bash({cmd: "node -e process.exit(0)"})', "-"],
+  ["sh-bash", 'omp.bash({cmd: "bash -c ls"})', "WSL"],
+  ["sh-null", 'omp.bash({cmd: "adb logcat 2>$null"})', "/dev/null"],
+  ["sh-env", 'omp.bash({cmd: "echo $env:PATH"})', "$env"],
+  ["sh-cmd", 'omp.bash({cmd: "echo %PATH%"})', "%X%"],
+  ["sh-bslash", 'omp.bash({cmd: "ls C:\\Users\\unco"})', "backslash"],
+  ["sh-fslash", 'omp.bash({cmd: "adb install C:/x/y.apk"})', "-"],
+  ["sh-rel", 'omp.bash({cmd: "adb install app\\build\\outputs\\x.apk"})', "backslash"],
+  ["sh-regex", 'omp.bash({cmd: "python -c foo\\b"})', "-"],
+  ["svc-bad", 'omp.bash({ command: "bun run dev", name: "vite", ready: { port: 5173 } })', "supervised"],
+  ["svc-ok", 'omp.bash({ command: "bun run dev", async: true })', "-"],
+  ["edit-hashline", 'omp.edit({ input: "[a.ts#A1B2] PUT 1.=1: +hi" })', "replace mode"],
+  ["edit-bare", 'omp.edit("[a.ts#A1B2] PUT")', "replace mode"],
+  ["edit-replace", 'omp.edit({ path: "a.ts", old_string: "a", new_string: "b" })', "-"],
 ];
-for (const [name, code] of cases) {
+
+let failed = 0;
+for (const [name, code, expect] of cases) {
   const res = await h({ toolName: "fabric_exec", input: { code } });
-  console.log(name, "=>", res ? JSON.stringify(res.additionalContext) : "(no hit)");
+  const msg: string = res?.additionalContext ?? "";
+  const ok = expect === "-" ? msg === "" : msg.includes(expect);
+  if (!ok) failed++;
+  console.log(`${ok ? "ok  " : "FAIL"} ${name} => ${msg || "(no hit)"}`);
 }
+
+if (failed > 0) {
+  console.log(`\n${failed}/${cases.length} case(s) failed`);
+  process.exit(1);
+}
+console.log(`\nall ${cases.length} cases passed`);

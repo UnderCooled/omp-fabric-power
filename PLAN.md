@@ -14,7 +14,7 @@
 package.json   # omp.extensions: ["./src/index.ts"]，files: src + hooks
 src/index.ts   # 扩展 factory
 hooks/pre/fabric-exec-guard.ts   # P0 hook，随包分发
-test-hook.ts   # guard 冒烟测试（手工跑）
+test-hook.ts   # guard 回归测试：22 例断言（`bun run test-hook.ts`），含阴性对照
 tsconfig.json   # 类型检查：noEmit，include src + hooks + test-hook.ts
 
 - `omp plugin link .` → user 插件集 `~/.omp/plugins/node_modules/omp-fabric-power`
@@ -169,7 +169,7 @@ fabric_exec 的两个 runtime（QuickJS / node-process vm）都**不能**直接 
 
 ## 验收
 
-- P0：反模式命中 → 模型下次改用 `cwd` / `omp.read` / `omp.grep` ✅；shell / 脚本规则 19 例全按预期（含阴性对照）✅
+- P0：反模式命中 → 模型下次改用 `cwd` / `omp.read` / `omp.grep` ✅；guard 回归测试 22 例断言全过（含阴性对照）✅
 - P1：模型问 `omp.bash` 参数 → 返回 schema（含 `cwd`） ✅
 - 工程化：`tsc -p tsconfig.json` 0 error；探针错误能捕获 ✅
 - P3：`cd && cmd` → cwd（omp 已内置，等价完成）；escaping 改写待做
