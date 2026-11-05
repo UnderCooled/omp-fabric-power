@@ -1,0 +1,12 @@
+{
+  "name": "omp-fabric-power",
+  "version": "0.1.0",
+  "type": "module",
+  "files": ["src", "hooks"],
+  "omp": {
+    "extensions": ["./src/index.ts"]
+  },
+  "devDependencies": {
+    "@oh-my-pi/pi-coding-agent": "^18.16.0"
+  }
+}
