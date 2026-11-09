@@ -141,8 +141,15 @@ const BRIEFING = [
   "- `settle: true` — a nonzero exit is evidence, not an exception.",
   "- Files/dirs: `omp.read({ path })` (a dir gives a tree). Search: `omp.grep`. List: `omp.find`.",
   "- MCP tools: `extensions.mcp__<server>_<tool>(args)`; `mcp.<server>.<tool>(...)` throws `Unknown Fabric action`.",
-  "- `return` the value — fabric serializes it. Never `print(JSON.stringify(x))`, never `.slice(0, N)` on a result.",
+  "- Result shapes: `omp.read` / `omp.grep` / `omp.find` return strings (already text); `omp.bash` returns `{ ok, output }`; `extensions.*` return `{ content, text, isError }`.",
+  "- Consume the result inside the program — index it, filter it, count it, pick the fields you need — then `return` that small derived object. That is the whole point of fabric.",
+  "- `JSON.stringify` only to ship a value as text, `JSON.parse` only on a string. Never stringify a result you already hold, and never `.slice(0, N)` one: return it whole (large output spills to `artifact://`) or reduce it.",
   "- One program does the whole job: several related calls in one `fabric_exec` beat several round trips, and a single call wrapped in `print` gains nothing.",
+  "",
+  "Example:",
+  'const f = await omp.find({ pattern: "*.kt", path: "src" });',
+  'const lines = f.split("\\n");',
+  'return { total: lines.length, tests: lines.filter((l) => l.includes("Test")).length };',
 ].join("\n");
 
 export default function (pi: HookAPI) {
