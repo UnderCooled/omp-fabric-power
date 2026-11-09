@@ -98,13 +98,13 @@ const hitsFor = (cmds: string[], code: string): string[] => {
   }
 
   // The return value is the tool result; printing it instead loses structure and tail.
-  if (/print\s*\(\s*JSON\.stringify\s*\(/.test(code)) {
+  if (/(?:print|console\.log)\s*\(\s*JSON\.stringify\s*\(/.test(code)) {
     hits.add("`print(JSON.stringify(x))` double-encodes: `return x`, fabric serializes the return value");
   }
   if (/\.slice\(\s*0\s*,\s*\d+\s*\)/.test(code)) {
     hits.add("`.slice(0, N)` silently drops the tail: `return` the value (large output spills to `artifact://`) or filter it down");
   }
-  if (/\bprint\s*\(/.test(code) && !/\breturn\b/.test(code) && /\b(?:omp|extensions|mcp)\.\w+/.test(code)) {
+  if (/\b(?:print|console\.log)\s*\(/.test(code) && !/\breturn\b/.test(code) && /\b(?:omp|extensions|mcp)\.\w+/.test(code)) {
     hits.add("program only prints: `return` the value — printed text is not a result to build on");
   }
 
@@ -139,9 +139,18 @@ const BRIEFING = [
   "- `omp.bash({ cmd, cwd })` — never `cd ... &&`.",
   "- Chain: thunk array + `for` + `if (!r.ok) break`. Parallel: `Promise.all`. `||`: branch.",
   "- `settle: true` — a nonzero exit is evidence, not an exception.",
-  "- Files/dirs: `omp.read({ path })` (a dir gives a tree). Search: `omp.grep`. List: `omp.find`.",
-  "- MCP tools: `extensions.mcp__<server>_<tool>(args)`; `mcp.<server>.<tool>(...)` throws `Unknown Fabric action`.",
-  "- Result shapes: `omp.read` / `omp.grep` / `omp.find` return strings (already text); `omp.bash` returns `{ ok, output }`; `extensions.*` return `{ content, text, isError }`.",
+  "- Exact signatures. Other keys are ignored or error — do not guess `command`, `stdout`, or `output_mode`:",
+  "    omp.read({ path })                                 -> string  (dir = tree, \"file:12-40\" = range)",
+  "    omp.grep({ pattern, path, context?, ignoreCase? }) -> string",
+  "    omp.find({ pattern, path, limit? })                -> string",
+  "    omp.bash({ cmd, cwd?, settle?, async?, timeout? }) -> { ok, output }",
+  "    omp.edit({ path, old_string, new_string })         -> { ok, output }",
+  "    omp.write({ path, text })                          -> { ok, output }",
+  "    extensions.mcp__<server>_<tool>(args)              -> { content, text, isError }",
+  "- `omp.read` / `omp.grep` / `omp.find` return ONE STRING. `for (const f of result)` iterates characters — split first: `result.split(\"\\n\")`.",
+  "- Shell tools map to core tools: `ls`/`cat` -> `omp.read`, `grep` -> `omp.grep`, `find` -> `omp.find`, `sed`/`awk` -> compute in the program.",
+  "- `mcp.<server>.<tool>(...)` throws `Unknown Fabric action` — MCP tools live under `extensions.`.",
+  "- Investigate before reading: `omp.grep` the symbol or `omp.read` the dir tree first, then read only the files those hits point at.",
   "- Consume the result inside the program — index it, filter it, count it, pick the fields you need — then `return` that small derived object. That is the whole point of fabric.",
   "- `JSON.stringify` only to ship a value as text, `JSON.parse` only on a string. Never stringify a result you already hold, and never `.slice(0, N)` one: return it whole (large output spills to `artifact://`) or reduce it.",
   "- One program does the whole job: several related calls in one `fabric_exec` beat several round trips, and a single call wrapped in `print` gains nothing.",
