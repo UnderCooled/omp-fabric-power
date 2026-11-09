@@ -36,7 +36,17 @@ omp hook 的 `tool_call` 事件（`toolName === "fabric_exec"`）在工具执行
 | --- | --- | --- |
 | `additionalContext` | 可信指令，工具结果后以 system 优先级发给模型 | ✅ P0 用了 |
 | `input` | **改写后的代码**，工具执行改版 | ⬜ P3 |
-| `block` + `reason` | 拦下，reason 作为错误返回 | ⬜ 备选 |
+| `block` + `reason` | 拦下，reason 作为错误返回 | ✅ 用于「静默出错」的形状（见下） |
+
+**软/硬的分界**：能证明从代码本身就是错的 → `block`；只是风格不好 → `additionalContext`。
+
+| 形状 | 为什么硬拦 |
+| --- | --- |
+| `omp.read` 后接 `.match/.exec/.search` 且无 `:raw` | 源码文件默认返回摘要视图，计数静默偏小（实测 12944 → 2440 字符） |
+| `output_mode` | 不是 `omp.*` 参数，被静默忽略，返回默认形状 |
+| `mcp.<server>.<tool>(...)` | 必抛 `Unknown Fabric action`，拦住省一次往返 |
+
+其余（`print`、`slice`、`&&` 链、`cd &&`、shell 工具）保持软提醒：代码本身可能合法，硬拦会白烧回合。
 
 加载：插件包 `hooks/pre/` 随包发现；也可 `--hook <file>` 单独加载。
 

@@ -41,13 +41,17 @@ const cases: [string, string, string][] = [
   ["read-raw-match", 'const t = await omp.read({ path: "a:raw" }); return (t.match(/@Test/g) ?? []).length;', "-"],
   ["output-dump", 'const r = await omp.bash({ cmd: "cat x", settle: true }); return { out: String(r.output ?? "") };', "derived"],
   ["output-verdict", 'const r = await omp.bash({ cmd: "x", settle: true }); return { ok: r.ok, output: r.ok ? "" : r.output };', "-"],
+  ["block-output-mode", 'omp.grep({ pattern: "x", path: "y", output_mode: "files" })', "not an `omp.*` parameter"],
 ];
+
+// Cases that must be hard-blocked, not merely nudged.
+const BLOCKED = new Set(["mcp-shape", "read-match", "block-output-mode"]);
 
 let failed = 0;
 for (const [name, code, expect] of cases) {
   const res = await h({ toolName: "fabric_exec", input: { code } });
-  const msg: string = res?.additionalContext ?? "";
-  const ok = expect === "-" ? msg === "" : msg.includes(expect);
+  const msg: string = res?.additionalContext ?? res?.reason ?? "";
+  const ok = (expect === "-" ? msg === "" : msg.includes(expect)) && (BLOCKED.has(name) === !!res?.block);
   if (!ok) failed++;
   console.log(`${ok ? "ok  " : "FAIL"} ${name} => ${msg || "(no hit)"}`);
 }

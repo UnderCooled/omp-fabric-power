@@ -135,6 +135,24 @@ const hitsFor = (cmds: string[], code: string): string[] => {
   return [...hits];
 };
 
+
+// Shapes that do NOT fail: the call runs and returns wrong data. A nudge can be ignored (I
+// ignored one), and nothing in the result tells the model it was short-changed, so these are
+// blocked outright. Block only what is provably wrong from the code itself.
+const blockingFor = (code: string): string[] => {
+  const out: string[] = [];
+  if (/omp\.read\s*\(/.test(code) && /\.(?:match|exec|search)\s*\(/.test(code) && !/:raw/.test(code)) {
+    out.push("`omp.read` returns a summary view for source files (a 2.4 KB .kt came back as 2440 of 12944 chars; a 20 KB test file lost its middle), so parsing without `:raw` silently under-counts. Use `{ path: \"file:raw\" }`.");
+  }
+  if (/\boutput_mode\s*:/.test(code)) {
+    out.push("`output_mode` is not an `omp.*` parameter - it is ignored, so the call quietly returns the default shape. Use `omp.grep({ pattern, path })` and parse the returned string.");
+  }
+  if (/\bmcp\.\w+\.\w+\s*\(/.test(code)) {
+    out.push("OMP-loaded MCP tools are `extensions.mcp__<server>_<tool>(args)`; `mcp.<server>.<tool>(...)` throws `Unknown Fabric action`.");
+  }
+  return out;
+};
+
 // Host tools one fabric program could have batched; a streak this long gets a nudge.
 const HOST_TOOLS = new Set(["read", "grep", "find", "glob", "bash", "write", "edit"]);
 const HOST_STREAK_NUDGE = 3;
@@ -209,6 +227,8 @@ export default function (pi: HookAPI) {
       hostStreak = 0;
       const code = String(input.code ?? "");
       if (!code) return;
+      const blocks = blockingFor(code);
+      if (blocks.length > 0) return { block: true, reason: "fabric_exec blocked - " + blocks.join(" ") };
       const hits = hitsFor(cmdStrings(code), code);
       if (hits.length === 0) return;
       return { additionalContext: "fabric_exec usage fix: " + hits.join("; ") };
