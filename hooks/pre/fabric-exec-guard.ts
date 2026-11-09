@@ -89,7 +89,7 @@ const hitsFor = (cmds: string[], code: string): string[] => {
       if (hit) hits.add(hit);
     }
   }
-  if (/return\s+r\.output\b/.test(code)) hits.add("return verdict + failure tail (`r.ok ? '' : r.output.slice(-400)`), not raw output");
+  if (/return\s+r\.output\b/.test(code)) hits.add("return a verdict, not raw output: `{ ok: r.ok, output: r.ok ? '' : r.output }`");
 
   // OMP-loaded MCP tools are captured tools; the `mcp.<server>.<tool>` proxy only answers for
   // servers Fabric itself pools, so the guessed shape throws `Unknown Fabric action`.
@@ -101,8 +101,8 @@ const hitsFor = (cmds: string[], code: string): string[] => {
   if (/(?:print|console\.log)\s*\(\s*JSON\.stringify\s*\(/.test(code)) {
     hits.add("`print(JSON.stringify(x))` double-encodes: `return x`, fabric serializes the return value");
   }
-  if (/\.slice\(\s*0\s*,\s*\d+\s*\)/.test(code)) {
-    hits.add("`.slice(0, N)` silently drops the tail: `return` the value (large output spills to `artifact://`) or filter it down");
+  if (/\.slice\(\s*(?:0\s*,\s*\d+|-\d+)\s*\)/.test(code)) {
+    hits.add("`.slice(0, N)` is `head` and `.slice(-N)` is `tail`: extract the span you need — `indexOf`/`match` for a needle, `split` + `filter` for structure — or `return` the whole value (large output spills to `artifact://`)");
   }
   if (/\b(?:print|console\.log)\s*\(/.test(code) && !/\breturn\b/.test(code) && /\b(?:omp|extensions|mcp)\.\w+/.test(code)) {
     hits.add("program only prints: `return` the value — printed text is not a result to build on");
@@ -152,7 +152,8 @@ const BRIEFING = [
   "- `mcp.<server>.<tool>(...)` throws `Unknown Fabric action` — MCP tools live under `extensions.`.",
   "- Investigate before reading: `omp.grep` the symbol or `omp.read` the dir tree first, then read only the files those hits point at.",
   "- Consume the result inside the program — index it, filter it, count it, pick the fields you need — then `return` that small derived object. That is the whole point of fabric.",
-  "- `JSON.stringify` only to ship a value as text, `JSON.parse` only on a string. Never stringify a result you already hold, and never `.slice(0, N)` one: return it whole (large output spills to `artifact://`) or reduce it.",
+  "- `JSON.stringify` only to ship a value as text, `JSON.parse` only on a string. Never stringify a result you already hold.",
+  "- Reduce, never truncate. `.slice(0, N)` is `head` and `.slice(-N)` is `tail`: extract the span you need — `indexOf`/`match` for a needle, `split` + `filter`/`map` for structure, a `Map` for counts — or `return` the whole value (large output spills to `artifact://`).",
   "- One program does the whole job: several related calls in one `fabric_exec` beat several round trips, and a single call wrapped in `print` gains nothing.",
   "",
   "Example:",

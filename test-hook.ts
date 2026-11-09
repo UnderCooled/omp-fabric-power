@@ -34,6 +34,9 @@ const cases: [string, string, string][] = [
   ["print-json", 'const r = await omp.read({ path: "a" }); print(JSON.stringify(r).slice(0, 100));', "double-encodes"],
   ["print-only", 'const r = await omp.read({ path: "a" }); print(r);', "only prints"],
   ["quoted-pipe", `omp.bash({cmd: "grep -rn 'X' --include=*.kt app/src | head -20; echo ---; sed -n '560,620p' f"})`, "sed -n"],
+  ["slice-head", 'return (await omp.read({ path: "x" })).slice(0, 2000);', "head"],
+  ["slice-tail", 'const r = await omp.bash({ cmd: "x", settle: true }); return r.output.slice(-900);', "tail"],
+  ["slice-span", 'const t = await omp.read({ path: "x" }); const i = t.indexOf("A"); return t.slice(i, i + 200);', "-"],
 ];
 
 let failed = 0;
