@@ -3,6 +3,8 @@ import handlerFactory from "./hooks/pre/fabric-exec-guard.ts";
 const handlers: [string, any][] = [];
 await handlerFactory({ on: (e: string, h: any) => handlers.push([e, h]) } as any);
 const h = handlers.find(([e]) => e === "tool_call")?.[1];
+const onStart = handlers.find(([e]) => e === "before_agent_start")?.[1];
+const onSessionStart = handlers.find(([e]) => e === "session_start")?.[1];
 
 // [name, code, expected] — expected "-" = no hit, otherwise a substring of the injected message.
 const cases: [string, string, string][] = [
@@ -62,7 +64,15 @@ const streakOk = !streak[0] && !streak[1] && String(streak[2]?.additionalContext
 if (!streakOk) failed++;
 console.log((streakOk ? "ok  " : "FAIL") + " host-streak => " + JSON.stringify(streak.map((r) => r?.additionalContext ?? null)));
 
-const total = cases.length + hostCases.length + 1;
+// briefing: fires on the first before_agent_start of a session, then stays quiet.
+await onSessionStart?.();
+const b1 = await onStart?.();
+const b2 = await onStart?.();
+const briefOk = String(b1?.message?.content ?? "").includes("fabric_exec briefing") && b2 === undefined;
+if (!briefOk) failed++;
+console.log((briefOk ? "ok  " : "FAIL") + " briefing => " + (briefOk ? "once per session, hidden" : JSON.stringify([b1, b2])));
+
+const total = cases.length + hostCases.length + 2;
 if (failed > 0) {
   console.log("\n" + failed + "/" + total + " case(s) failed");
   process.exit(1);

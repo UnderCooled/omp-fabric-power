@@ -129,10 +129,36 @@ const hitsFor = (cmds: string[], code: string): string[] => {
 const HOST_TOOLS = new Set(["read", "grep", "find", "glob", "bash", "write", "edit"]);
 const HOST_STREAK_NUDGE = 3;
 
+// Injected once per session (and again after compaction) so a model that never read the
+// fabric docs still writes fabric-shaped programs before its first tool call.
+const BRIEFING = [
+  "fabric_exec briefing (mandatory for this session)",
+  "",
+  "OMP core tools exist ONLY inside `fabric_exec`, as `omp.*`. A direct `read` / `grep` / `bash` / `edit` call is a rejected call shape, not a missing capability: reissue the same work as `omp.read` / `omp.grep` / `omp.bash` / `omp.edit` inside one program.",
+  "",
+  "- `omp.bash({ cmd, cwd })` — never `cd ... &&`.",
+  "- Chain: thunk array + `for` + `if (!r.ok) break`. Parallel: `Promise.all`. `||`: branch.",
+  "- `settle: true` — a nonzero exit is evidence, not an exception.",
+  "- Files/dirs: `omp.read({ path })` (a dir gives a tree). Search: `omp.grep`. List: `omp.find`.",
+  "- MCP tools: `extensions.mcp__<server>_<tool>(args)`; `mcp.<server>.<tool>(...)` throws `Unknown Fabric action`.",
+  "- `return` the value — fabric serializes it. Never `print(JSON.stringify(x))`, never `.slice(0, N)` on a result.",
+  "- One program does the whole job: several related calls in one `fabric_exec` beat several round trips, and a single call wrapped in `print` gains nothing.",
+].join("\n");
+
 export default function (pi: HookAPI) {
   let hostStreak = 0;
+  let needsBriefing = true;
   pi.on("session_start", () => {
     hostStreak = 0;
+    needsBriefing = true;
+  });
+  pi.on("session_compact", () => {
+    needsBriefing = true;
+  });
+  pi.on("before_agent_start", () => {
+    if (!needsBriefing) return;
+    needsBriefing = false;
+    return { message: { customType: "fabric-power-briefing", content: BRIEFING, display: false } };
   });
 
   pi.on("tool_call", async (event) => {
