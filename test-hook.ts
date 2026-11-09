@@ -28,6 +28,9 @@ const cases: [string, string, string][] = [
   ["edit-hashline", 'omp.edit({ input: "[a.ts#A1B2] PUT 1.=1: +hi" })', "replace mode"],
   ["edit-bare", 'omp.edit("[a.ts#A1B2] PUT")', "replace mode"],
   ["edit-replace", 'omp.edit({ path: "a.ts", old_string: "a", new_string: "b" })', "-"],
+  ["mcp-shape", 'await mcp.pond.pond_search({ query: "x" })', "extensions.mcp__"],
+  ["print-json", 'const r = await omp.read({ path: "a" }); print(JSON.stringify(r).slice(0, 100));', "double-encodes"],
+  ["print-only", 'const r = await omp.read({ path: "a" }); print(r);', "only prints"],
   ["quoted-pipe", `omp.bash({cmd: "grep -rn 'X' --include=*.kt app/src | head -20; echo ---; sed -n '560,620p' f"})`, "sed -n"],
 ];
 

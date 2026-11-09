@@ -91,6 +91,23 @@ const hitsFor = (cmds: string[], code: string): string[] => {
   }
   if (/return\s+r\.output\b/.test(code)) hits.add("return verdict + failure tail (`r.ok ? '' : r.output.slice(-400)`), not raw output");
 
+  // OMP-loaded MCP tools are captured tools; the `mcp.<server>.<tool>` proxy only answers for
+  // servers Fabric itself pools, so the guessed shape throws `Unknown Fabric action`.
+  if (/\bmcp\.\w+\.\w+\s*\(/.test(code)) {
+    hits.add("MCP call shape: OMP-loaded tools are `extensions.mcp__<server>_<tool>(args)`; `mcp.<server>.<tool>(...)` throws `Unknown Fabric action` (only Fabric-pooled servers answer there — check `mcp.servers()`)");
+  }
+
+  // The return value is the tool result; printing it instead loses structure and tail.
+  if (/print\s*\(\s*JSON\.stringify\s*\(/.test(code)) {
+    hits.add("`print(JSON.stringify(x))` double-encodes: `return x`, fabric serializes the return value");
+  }
+  if (/\.slice\(\s*0\s*,\s*\d+\s*\)/.test(code)) {
+    hits.add("`.slice(0, N)` silently drops the tail: `return` the value (large output spills to `artifact://`) or filter it down");
+  }
+  if (/\bprint\s*\(/.test(code) && !/\breturn\b/.test(code) && /\b(?:omp|extensions|mcp)\.\w+/.test(code)) {
+    hits.add("program only prints: `return` the value — printed text is not a result to build on");
+  }
+
   // omp.read returns a string; `.output` belongs to omp.bash results.
   if (/\bomp\.read\b[^;]{0,120}\)\s*\.output\b/.test(code)) {
     hits.add("`omp.read` returns a string, not { output }; `.output` is for `omp.bash` results");
