@@ -8,7 +8,7 @@
 //   bun run probe-model.ts --file <session.jsonl>     render an existing trace
 const args = process.argv.slice(2);
 const fileIdx = args.indexOf('--file');
-const [model, cwd, prompt] = args;
+const [model, cwd, prompt, maxTime = '150s'] = args;
 const RESULT_CAP = 1500;
 const show = (v: unknown) => {
   const s = typeof v === 'string' ? v : JSON.stringify(v);
@@ -46,7 +46,7 @@ if (!model || !cwd || !prompt) {
 
 const p = Bun.spawn({
   cmd: ['omp', '-p', prompt, '--model', model, '--cwd', cwd, '--mode', 'json',
-        '--auto-approve', '--no-title', '--no-lsp', '--max-time', '150s'],
+        '--auto-approve', '--no-title', '--no-lsp', '--max-time', maxTime],
   cwd,
   stdin: 'ignore',
   stdout: 'pipe',

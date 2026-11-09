@@ -92,6 +92,12 @@ const hitsFor = (cmds: string[], code: string): string[] => {
   }
   if (/return\s+r\.output\b/.test(code)) hits.add("return a verdict, not raw output: `{ ok: r.ok, output: r.ok ? '' : r.output }`");
 
+  // omp.read returns a display view: long files are elided, so any parse or count silently
+  // under-reports (11 @Test read as 0 on a 20 KB file). Parsing needs the :raw selector.
+  if (/omp\.read\s*\(/.test(code) && /\.(?:match|exec|search)\s*\(/.test(code) && !/:raw/.test(code)) {
+    hits.add("\`omp.read\` returns an ELIDED display view — long files lose their middle, so counts come out low; use \`{ path: \"file:raw\" }\` (or \`\"file:a-b:raw\"\`) when you parse");
+  }
+
   // OMP-loaded MCP tools are captured tools; the `mcp.<server>.<tool>` proxy only answers for
   // servers Fabric itself pools, so the guessed shape throws `Unknown Fabric action`.
   if (/\bmcp\.\w+\.\w+\s*\(/.test(code)) {
