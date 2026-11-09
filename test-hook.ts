@@ -19,15 +19,16 @@ const cases: [string, string, string][] = [
   ["sh-null", 'omp.bash({cmd: "adb logcat 2>$null"})', "/dev/null"],
   ["sh-env", 'omp.bash({cmd: "echo $env:PATH"})', "$env"],
   ["sh-cmd", 'omp.bash({cmd: "echo %PATH%"})', "%X%"],
-  ["sh-bslash", 'omp.bash({cmd: "ls C:\\Users\\unco"})', "backslash"],
+  ["sh-bslash", 'omp.bash({cmd: "ls C:\\\\Users\\\\unco"})', "backslash"],
   ["sh-fslash", 'omp.bash({cmd: "adb install C:/x/y.apk"})', "-"],
-  ["sh-rel", 'omp.bash({cmd: "adb install app\\build\\outputs\\x.apk"})', "backslash"],
-  ["sh-regex", 'omp.bash({cmd: "python -c foo\\b"})', "-"],
+  ["sh-rel", 'omp.bash({cmd: "adb install app\\\\build\\\\outputs\\\\x.apk"})', "backslash"],
+  ["sh-regex", 'omp.bash({cmd: "python -c foo\\\\b"})', "-"],
   ["svc-bad", 'omp.bash({ command: "bun run dev", name: "vite", ready: { port: 5173 } })', "supervised"],
   ["svc-ok", 'omp.bash({ command: "bun run dev", async: true })', "-"],
   ["edit-hashline", 'omp.edit({ input: "[a.ts#A1B2] PUT 1.=1: +hi" })', "replace mode"],
   ["edit-bare", 'omp.edit("[a.ts#A1B2] PUT")', "replace mode"],
   ["edit-replace", 'omp.edit({ path: "a.ts", old_string: "a", new_string: "b" })', "-"],
+  ["quoted-pipe", `omp.bash({cmd: "grep -rn 'X' --include=*.kt app/src | head -20; echo ---; sed -n '560,620p' f"})`, "sed -n"],
 ];
 
 let failed = 0;
@@ -39,8 +40,20 @@ for (const [name, code, expect] of cases) {
   console.log(`${ok ? "ok  " : "FAIL"} ${name} => ${msg || "(no hit)"}`);
 }
 
+const hostCases: [string, string, string][] = [
+  ["host-bash", "cd /x && ls && git status --short | head -30", "omp.read"],
+];
+for (const [name, command, expect] of hostCases) {
+  const res = await h({ toolName: "bash", input: { command } });
+  const msg: string = res?.additionalContext ?? "";
+  const ok = expect === "-" ? msg === "" : msg.includes(expect);
+  if (!ok) failed++;
+  console.log((ok ? "ok  " : "FAIL") + " " + name + " => " + (msg || "(no hit)"));
+}
+
+const total = cases.length + hostCases.length;
 if (failed > 0) {
-  console.log(`\n${failed}/${cases.length} case(s) failed`);
+  console.log("\n" + failed + "/" + total + " case(s) failed");
   process.exit(1);
 }
-console.log(`\nall ${cases.length} cases passed`);
+console.log("\nall " + total + " cases passed");

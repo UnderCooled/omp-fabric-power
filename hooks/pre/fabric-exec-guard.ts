@@ -16,21 +16,55 @@ const SHELL_RULES: Record<string, string> = {
   ack: "search: `omp.grep({ pattern, path })`",
   find: "list files: `omp.find({ pattern, path })`",
   awk: "do text work in program (TypeScript), not shell tools",
-  sed: "do text work in program (TypeScript), not shell tools",
+  sed: "`sed -n 'a,bp'` -> `omp.read({ path: 'file:a-b' })`; edits -> `omp.edit`; not shell tools",
   echo: "no `echo` markers in cmd (`echo ---`); return structured object (`{step, ok, output}`), not text to parse",
+};
+
+const readQuoted = (s: string, start: number): { v: string; end: number } => {
+  const q = s[start];
+  let out = "";
+  for (let i = start + 1; i < s.length; i++) {
+    const c = s[i];
+    if (c === "\\") { out += s[i + 1] ?? ""; i++; continue; }
+    if (c === q) return { v: out, end: i + 1 };
+    out += c;
+  }
+  return { v: out, end: s.length };
 };
 
 const cmdStrings = (code: string): string[] => {
   const out: string[] = [];
-  for (const m of code.matchAll(/omp\.bash\(\s*['"`]([^'"`]*)['"`]/g)) out.push(m[1]);
-  for (const m of code.matchAll(/cmd:\s*['"`]([^'"`]*)['"`]/g)) out.push(m[1]);
+  const re = /(?:cmd:\s*|omp\.bash\(\s*)(['"`])/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(code)) !== null) {
+    const { v, end } = readQuoted(code, m.index + m[0].length - 1);
+    out.push(v);
+    re.lastIndex = end;
+  }
   return out;
 };
 
-// flag (-x) skip it + value; after `--` skip all (forward inner cmd); path / dotted token skip; rest look up table.
-const hitsFor = (code: string): string[] => {
+// A new command starts after `||`, `&&`, `|`, `;` or a newline.
+const SEGMENT_SPLIT = /\|\||&&|[|;\n]/;
+
+// First violating tool in one command segment; scanning stops at the first hit.
+// Quotes are stripped first (keyword match only); `--` forwards the rest; flags / env / paths are skipped.
+const hitOf = (segment: string): string | undefined => {
+  for (const t of segment.replace(/['"`]/g, "").trim().split(/\s+/)) {
+    if (t === "") continue;
+    if (t === "--") return undefined;
+    if (t.startsWith("-")) continue;
+    if (/^[A-Za-z_]\w*=/.test(t)) continue;
+    if (/[/\\]/.test(t) || t.includes(".")) continue;
+    const msg = SHELL_RULES[t];
+    if (msg) return msg;
+  }
+  return undefined;
+};
+
+const hitsFor = (cmds: string[], code: string): string[] => {
   const hits = new Set<string>();
-  for (const cmd of cmdStrings(code)) {
+  for (const cmd of cmds) {
       if (/&&|\|\||;/.test(cmd)) hits.add("chain: thunk array + `for` + `if(!r.ok) break`; `map` is eager (runs all steps, no early stop); parallel: `Promise.all`; `||`: branch");
 
     if (/\b(?:python3?|py|node|bun|tsx|npx)\s+[^&|;]*\.(?:py|js|mjs|cjs|ts)\b/.test(cmd)) {
@@ -50,14 +84,9 @@ const hitsFor = (code: string): string[] => {
     if (WINDOWS_HOST && (/[A-Za-z]:\\/.test(cmd) || /(?:^|[\s"'=])\w+(?:\\\w+){2,}/.test(cmd))) {
       hits.add("backslash path separator: use `/` (`C:/Users/...`); bash treats backslash as escape");
     }
-    const tokens = cmd.split(/[\s|&;]+/);
-    for (let i = 0; i < tokens.length; i++) {
-      const t = tokens[i];
-      if (t === "--") break;
-      if (t.startsWith("-")) { i++; continue; }
-      if (t === "" || /[/\\]/.test(t) || t.includes(".")) continue;
-      const msg = SHELL_RULES[t];
-      if (msg) hits.add(msg);
+    for (const seg of cmd.split(SEGMENT_SPLIT)) {
+      const hit = hitOf(seg);
+      if (hit) hits.add(hit);
     }
   }
   if (/return\s+r\.output\b/.test(code)) hits.add("return verdict + failure tail (`r.ok ? '' : r.output.slice(-400)`), not raw output");
@@ -81,11 +110,24 @@ const hitsFor = (code: string): string[] => {
 
 export default function (pi: HookAPI) {
   pi.on("tool_call", async (event) => {
-    if (event.toolName !== "fabric_exec") return;
-    const code = (event.input as { code?: string }).code;
-    if (!code) return;
-    const hits = hitsFor(code);
+    const input = event.input as Record<string, unknown>;
+    let cmds: string[];
+    let code = "";
+    let prefix = "fabric_exec usage fix";
+    if (event.toolName === "fabric_exec") {
+      code = String(input.code ?? "");
+      if (!code) return;
+      cmds = cmdStrings(code);
+    } else if (event.toolName === "bash") {
+      const command = String(input.command ?? input.cmd ?? "");
+      if (!command) return;
+      cmds = [command];
+      prefix = "host `bash` — do it in `fabric_exec`";
+    } else {
+      return;
+    }
+    const hits = hitsFor(cmds, code);
     if (hits.length === 0) return;
-    return { additionalContext: "fabric_exec usage fix: " + hits.join("; ") };
+    return { additionalContext: prefix + ": " + hits.join("; ") };
   });
 }
