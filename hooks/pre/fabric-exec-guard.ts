@@ -141,6 +141,16 @@ const hitsFor = (cmds: string[], code: string): string[] => {
 // blocked outright. Block only what is provably wrong from the code itself.
 const blockingFor = (code: string): string[] => {
   const out: string[] = [];
+  // omp.bash merges stdout and stderr into `output`, so pipes and redirects are pure
+  // overhead - the program can split/filter/match instead. Quoted spans are stripped
+  // first so `rg -e 'a|b'` is not a false positive.
+  const unquoted = (cmd: string): string => cmd.replace(/(['"`])(?:\\.|(?!\1)[^\\])*\1/gs, "");
+  for (const cmd of cmdStrings(code)) {
+    if (/\||&&|;|<|>|\$\(|`/.test(unquoted(cmd))) {
+      out.push("shell metacharacter in `omp.bash` cmd - `output` already merges stdout and stderr, so pipes/redirects are redundant (filter/parse in the program, or `omp.read`/`omp.grep`/`omp.find`); `&&`/`;` are separate steps: separate `omp.bash` calls or a thunk array with early stop");
+      break;
+    }
+  }
   if (/omp\.read\s*\(/.test(code) && /\.(?:match|exec|search)\s*\(/.test(code) && !/:raw/.test(code)) {
     out.push("`omp.read` returns a summary view for source files (a 2.4 KB .kt came back as 2440 of 12944 chars; a 20 KB test file lost its middle), so parsing without `:raw` silently under-counts. Use `{ path: \"file:raw\" }`.");
   }

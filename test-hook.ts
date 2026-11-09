@@ -9,8 +9,8 @@ const onSessionStart = handlers.find(([e]) => e === "session_start")?.[1];
 // [name, code, expected] — expected "-" = no hit, otherwise a substring of the injected message.
 const cases: [string, string, string][] = [
   ["forward", 'omp.bash({cmd: "npm test -- --grep ls"})', "-"],
-  ["forward-cd", 'omp.bash({cmd: "npm run build -- --cd x && ls"})', "chain"],
-  ["plain", 'omp.bash({cmd: "cd /x && ls"})', "cwd"],
+  ["forward-cd", 'omp.bash({cmd: "npm run build -- --cd x && ls"})', "stdout and stderr"],
+  ["plain", 'omp.bash({cmd: "cd /x && ls"})', "stdout and stderr"],
   ["read-output", 'const p = JSON.parse((await omp.read({ path: "x" })).output);', "omp.read"],
   ["read-ok", 'const p = JSON.parse(await omp.read({ path: "x" }));', "-"],
   ["py-json", 'omp.bash({cmd: "python tools/parse_log.py"})', "print JSON"],
@@ -18,7 +18,8 @@ const cases: [string, string, string][] = [
   ["js-cdp", 'omp.bash({cmd: "bun R:/agent_tmp/macro-check.mjs"})', "print JSON"],
   ["js-eval", 'omp.bash({cmd: "node -e process.exit(0)"})', "-"],
   ["sh-bash", 'omp.bash({cmd: "bash -c ls"})', "WSL"],
-  ["sh-null", 'omp.bash({cmd: "adb logcat 2>$null"})', "/dev/null"],
+  ["sh-null", 'omp.bash({cmd: "adb logcat 2>$null"})', "stdout and stderr"],
+  ["sh-null-bare", 'omp.bash({cmd: "adb logcat $null"})', "$null"],
   ["sh-env", 'omp.bash({cmd: "echo $env:PATH"})', "$env"],
   ["sh-cmd", 'omp.bash({cmd: "echo %PATH%"})', "%X%"],
   ["sh-bslash", 'omp.bash({cmd: "ls C:\\\\Users\\\\unco"})', "backslash"],
@@ -33,7 +34,11 @@ const cases: [string, string, string][] = [
   ["mcp-shape", 'await mcp.pond.pond_search({ query: "x" })', "extensions.mcp__"],
   ["print-json", 'const r = await omp.read({ path: "a" }); print(JSON.stringify(r).slice(0, 100));', "double-encodes"],
   ["print-only", 'const r = await omp.read({ path: "a" }); print(r);', "only prints"],
-  ["quoted-pipe", `omp.bash({cmd: "grep -rn 'X' --include=*.kt app/src | head -20; echo ---; sed -n '560,620p' f"})`, "sed -n"],
+  ["quoted-pipe", `omp.bash({cmd: "grep -rn 'X' --include=*.kt app/src | head -20; echo ---; sed -n '560,620p' f"})`, "stdout and stderr"],
+  ["pipe-block", 'omp.bash({cmd: "ls | head -5"})', "stdout and stderr"],
+  ["redirect-block", 'omp.bash({cmd: "bun run x > log.txt"})', "stdout and stderr"],
+  ["subshell-block", 'omp.bash({cmd: "echo $(whoami)"})', "stdout and stderr"],
+  ["quoted-pipe-ok", `omp.bash({cmd: "fd -e kt 'a|b'"})`, "-"],
   ["slice-head", 'return (await omp.read({ path: "x" })).slice(0, 2000);', "head"],
   ["slice-tail", 'const r = await omp.bash({ cmd: "x", settle: true }); return r.output.slice(-900);', "tail"],
   ["slice-span", 'const t = await omp.read({ path: "x" }); const i = t.indexOf("A"); return t.slice(i, i + 200);', "-"],
@@ -45,7 +50,7 @@ const cases: [string, string, string][] = [
 ];
 
 // Cases that must be hard-blocked, not merely nudged.
-const BLOCKED = new Set(["mcp-shape", "read-match", "block-output-mode"]);
+const BLOCKED = new Set(["mcp-shape", "read-match", "block-output-mode", "forward-cd", "plain", "quoted-pipe", "sh-null", "pipe-block", "redirect-block", "subshell-block"]);
 
 let failed = 0;
 for (const [name, code, expect] of cases) {

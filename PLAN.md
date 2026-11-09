@@ -45,8 +45,9 @@ omp hook 的 `tool_call` 事件（`toolName === "fabric_exec"`）在工具执行
 | `omp.read` 后接 `.match/.exec/.search` 且无 `:raw` | 源码文件默认返回摘要视图，计数静默偏小（实测 12944 → 2440 字符） |
 | `output_mode` | 不是 `omp.*` 参数，被静默忽略，返回默认形状 |
 | `mcp.<server>.<tool>(...)` | 必抛 `Unknown Fabric action`，拦住省一次往返 |
+| `omp.bash` cmd 含未加引号的 `\|` `&&` `;` `<` `>` `$(` 反引号 | `output` 已合并 stdout+stderr，管道/重定向纯属多余；拦住逼出「程序里算」的写法 |
 
-其余（`print`、`slice`、`&&` 链、`cd &&`、shell 工具）保持软提醒：代码本身可能合法，硬拦会白烧回合。
+其余（`print`、`slice`、shell 工具）保持软提醒：代码本身可能合法，硬拦会白烧回合。`&&` 链 / `cd &&` / 管道 / 重定向已升级为硬拦（未加引号的 shell 元字符）。
 
 加载：插件包 `hooks/pre/` 随包发现；也可 `--hook <file>` 单独加载。
 
@@ -85,6 +86,7 @@ const SHELL_RULES: Record<string, string> = {
 
 **额外规则**：
 - `&&|\|\||;` → "chain: thunk array + `for` + `if(!r.ok) break`; `map` is eager (runs all steps, no early stop); parallel: `Promise.all`; `||`: branch"
+- **未加引号的 shell 元字符（`|` `&&` `;` `<` `>` `$(` 反引号）→ 硬拦**：`omp.bash` 的 `output` 已合并 stdout+stderr，管道/重定向是纯多余。引号内的 `|`（`rg -e 'a|b'`）先剥引号再判，不算违规。
 - `return r.output` → "return verdict + failure tail (`r.ok ? '' : r.output.slice(-400)`), not raw output"
 - `omp.read(...).output` → "`omp.read` returns a string, not { output }; `.output` is for `omp.bash` results"（A/B 实测：无模板时 smol 写出此 bug）
 - 脚本文件（`.py/.js/.mjs/.cjs/.ts` + `python/node/bun/tsx/npx`）→ "script: print JSON, not human text; QuickJS parses JSON fast"
