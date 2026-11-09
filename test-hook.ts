@@ -39,6 +39,8 @@ const cases: [string, string, string][] = [
   ["slice-span", 'const t = await omp.read({ path: "x" }); const i = t.indexOf("A"); return t.slice(i, i + 200);', "-"],
   ["read-match", 'const t = await omp.read({ path: "a" }); return (t.match(/@Test/g) ?? []).length;', ":raw"],
   ["read-raw-match", 'const t = await omp.read({ path: "a:raw" }); return (t.match(/@Test/g) ?? []).length;', "-"],
+  ["output-dump", 'const r = await omp.bash({ cmd: "cat x", settle: true }); return { out: String(r.output ?? "") };', "derived"],
+  ["output-verdict", 'const r = await omp.bash({ cmd: "x", settle: true }); return { ok: r.ok, output: r.ok ? "" : r.output };', "-"],
 ];
 
 let failed = 0;

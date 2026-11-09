@@ -91,6 +91,9 @@ const hitsFor = (cmds: string[], code: string): string[] => {
     }
   }
   if (/return\s+r\.output\b/.test(code)) hits.add("return a verdict, not raw output: `{ ok: r.ok, output: r.ok ? '' : r.output }`");
+  if (/String\s*\(\s*\w+\.output\b/.test(code) && /return\b/.test(code)) {
+    hits.add("return what you derived (counts, ids, verdict), not `String(r.output)` — the caller cannot act on a dump");
+  }
 
   // omp.read returns a display view: long files are elided, so any parse or count silently
   // under-reports (11 @Test read as 0 on a 20 KB file). Parsing needs the :raw selector.
