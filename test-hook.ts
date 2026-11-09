@@ -71,7 +71,7 @@ console.log((streakOk ? "ok  " : "FAIL") + " host-streak => " + JSON.stringify(s
 await onSessionStart?.();
 const b1 = await onStart?.();
 const b2 = await onStart?.();
-const briefOk = String(b1?.message?.content ?? "").includes("fabric_exec briefing") && b2 === undefined;
+const briefOk = String(b1?.message?.content ?? "").includes("fabric_exec guide") && b2 === undefined;
 if (!briefOk) failed++;
 console.log((briefOk ? "ok  " : "FAIL") + " briefing => " + (briefOk ? "once per session, hidden" : JSON.stringify([b1, b2])));
 

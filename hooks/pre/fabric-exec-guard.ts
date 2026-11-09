@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { HookAPI } from "@oh-my-pi/pi-coding-agent/extensibility/hooks";
 
 // Windows-only shell traps: `bash` lands in WSL, backslash paths, supervised PATH resolution.
@@ -162,6 +163,21 @@ const BRIEFING = [
   'return { total: lines.length, tests: lines.filter((l) => l.includes("Test")).length };',
 ].join("\n");
 
+// The skill file is the single source of truth: it is inlined into the first prompt of a
+// session (and again after compaction) so a model that never loaded it still starts with
+// the full guide. Read per injection, so editing the skill needs no restart.
+const SKILL_PATH = "C:/Users/unco/.omp/agent/skills/fabric-exec/SKILL.md";
+const briefing = (): string => {
+  try {
+    const raw = readFileSync(SKILL_PATH, "utf8");
+    const end = raw.indexOf("\n---", 4);
+    const body = (end < 0 ? raw : raw.slice(end + 4)).trim();
+    return body ? `fabric_exec guide (read once; applies to every fabric_exec call in this session)\n\n${body}` : BRIEFING;
+  } catch {
+    return BRIEFING;
+  }
+};
+
 export default function (pi: HookAPI) {
   let hostStreak = 0;
   let needsBriefing = true;
@@ -175,7 +191,7 @@ export default function (pi: HookAPI) {
   pi.on("before_agent_start", () => {
     if (!needsBriefing) return;
     needsBriefing = false;
-    return { message: { customType: "fabric-power-briefing", content: BRIEFING, display: false } };
+    return { message: { customType: "fabric-power-briefing", content: briefing(), display: false } };
   });
 
   pi.on("tool_call", async (event) => {
