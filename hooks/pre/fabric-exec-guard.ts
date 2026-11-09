@@ -108,26 +108,35 @@ const hitsFor = (cmds: string[], code: string): string[] => {
   return [...hits];
 };
 
+// Host tools one fabric program could have batched; a streak this long gets a nudge.
+const HOST_TOOLS = new Set(["read", "grep", "find", "glob", "bash", "write", "edit"]);
+const HOST_STREAK_NUDGE = 3;
+
 export default function (pi: HookAPI) {
+  let hostStreak = 0;
+  pi.on("session_start", () => {
+    hostStreak = 0;
+  });
+
   pi.on("tool_call", async (event) => {
     const input = event.input as Record<string, unknown>;
-    let cmds: string[];
-    let code = "";
-    let prefix = "fabric_exec usage fix";
     if (event.toolName === "fabric_exec") {
-      code = String(input.code ?? "");
+      hostStreak = 0;
+      const code = String(input.code ?? "");
       if (!code) return;
-      cmds = cmdStrings(code);
-    } else if (event.toolName === "bash") {
-      const command = String(input.command ?? input.cmd ?? "");
-      if (!command) return;
-      cmds = [command];
-      prefix = "host `bash` — do it in `fabric_exec`";
-    } else {
-      return;
+      const hits = hitsFor(cmdStrings(code), code);
+      if (hits.length === 0) return;
+      return { additionalContext: "fabric_exec usage fix: " + hits.join("; ") };
     }
-    const hits = hitsFor(cmds, code);
-    if (hits.length === 0) return;
-    return { additionalContext: prefix + ": " + hits.join("; ") };
+    if (!HOST_TOOLS.has(event.toolName)) return;
+    hostStreak++;
+    if (event.toolName === "bash") {
+      const command = String(input.command ?? input.cmd ?? "");
+      const hits = command ? hitsFor([command], "") : [];
+      if (hits.length > 0) return { additionalContext: "host `bash` — do it in `fabric_exec`: " + hits.join("; ") };
+    }
+    if (hostStreak < HOST_STREAK_NUDGE) return;
+    hostStreak = 0;
+    return { additionalContext: "3 host tool calls in a row — batch related work into one `fabric_exec` program (`omp.read` / `omp.grep` / `omp.bash`); one program beats three round trips." };
   });
 }

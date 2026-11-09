@@ -51,7 +51,15 @@ for (const [name, command, expect] of hostCases) {
   console.log((ok ? "ok  " : "FAIL") + " " + name + " => " + (msg || "(no hit)"));
 }
 
-const total = cases.length + hostCases.length;
+// streak: a fabric_exec resets the counter; the 3rd consecutive host call nudges.
+await h({ toolName: "fabric_exec", input: { code: 'print("x")' } });
+const streak: any[] = [];
+for (let i = 0; i < 3; i++) streak.push(await h({ toolName: "read", input: { path: "x" } }));
+const streakOk = !streak[0] && !streak[1] && String(streak[2]?.additionalContext ?? "").includes("batch");
+if (!streakOk) failed++;
+console.log((streakOk ? "ok  " : "FAIL") + " host-streak => " + JSON.stringify(streak.map((r) => r?.additionalContext ?? null)));
+
+const total = cases.length + hostCases.length + 1;
 if (failed > 0) {
   console.log("\n" + failed + "/" + total + " case(s) failed");
   process.exit(1);
