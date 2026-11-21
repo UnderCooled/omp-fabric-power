@@ -45,6 +45,18 @@ const cmdStrings = (code: string): string[] => {
   return out;
 };
 
+// `output_mode` is a valid extensions.tgrep_search_code parameter but is ignored by
+// omp.* calls; only flag it when the nearest preceding call token is `omp.`.
+const hasOmpParam = (code: string, param: string): boolean => {
+  const re = new RegExp(`\\b${param}\\s*:`, "g");
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(code)) !== null) {
+    const before = code.slice(0, m.index);
+    if (before.lastIndexOf("omp.") > before.lastIndexOf("extensions.")) return true;
+  }
+  return false;
+};
+
 // A new command starts after `||`, `&&`, `|`, `;` or a newline.
 const SEGMENT_SPLIT = /\|\||&&|[|;\n]/;
 
@@ -156,7 +168,7 @@ const blockingFor = (code: string): string[] => {
   if (/omp\.read\s*\(/.test(code) && /\.(?:match|exec|search)\s*\(/.test(code) && !/:raw/.test(code)) {
     out.push("`omp.read` returns a summary view for source files (a 2.4 KB .kt came back as 2440 of 12944 chars; a 20 KB test file lost its middle), so parsing without `:raw` silently under-counts. Use `{ path: \"file:raw\" }`.");
   }
-  if (/\boutput_mode\s*:/.test(code)) {
+  if (hasOmpParam(code, "output_mode")) {
     out.push("`output_mode` is not an `omp.*` parameter - it is ignored, so the call quietly returns the default shape. Use `omp.grep({ pattern, path })` and parse the returned string.");
   }
   if (/\bmcp\.\w+\.\w+\s*\(/.test(code)) {

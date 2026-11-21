@@ -7,7 +7,7 @@
 - **P1 schema 查询：已完成并验证**
 - **工程化：tsconfig + 全局 tsc 类型检查，已完成并验证**
 - **P2 模板库：已砍**（QuickJS 堆 256 MB / 输出 50k 上限，复杂流程应写仓库脚本；代码已删）
-- P3：待做
+- **P3 input 改写：部分完成**（`@role` model 桥接已验证；escaping 改写待做）
 
 ## 初始化（✅ 完成）
 
@@ -179,9 +179,18 @@ fabric_exec 的两个 runtime（QuickJS / node-process vm）都**不能**直接 
 - 风险：escaping 改写要谨慎 —— 引号/转义是上下文相关的，错了会把命令改坏。**优先 P0 回注指导，改写只做最确定的形态**。
 - 未做：session 开始时的 front-load 注入（`session_start` handler 无 result 类型，不能返回 `additionalContext`；`tool_result` 可以，是备选）。
 
+### @role model 桥接（✅ 完成）
+
+fabric 的 `agents.run/spawn/handoff/...` 只认 `provider/id` 或 fabric `models.aliases`，不认 OMP 模型角色（`@smol` 等，`~/.omp/agent/agents/*.md` frontmatter 里写的 `model: "@smol"`）。实测 `agents.spawn({ model: "@smol" })` → `Model "@smol" is not available to this OMP session.`。
+
+`src/index.ts` 在 `tool_call`（`fabric_exec`）里把 `model: "@role"` 改写成宿主解析出的 `provider/id`（`input` 字段，执行前生效）。解析用 OMP 内部 `resolveRoleChain` + `roleCandidatePool` + `settings`（`@oh-my-pi/pi-coding-agent/config/*`），取链首可用模型；链含 `modelRoles` 主模型与 `retry.fallbackChains`，所以 `@smol` 主模型不可用时选下一个 fallback。失败时回退 `ctx.models.resolve`。只改 `model:` 字符串值；`@role:level` 不在匹配内，未知 role 原样保留。
+
+- 验证：真实会话探针 `resolveRoleChain("smol", …)` → `["Unisound/u2-flash","baipiao/big-pickle","baipiao/kimi-k3.1-pro"]`（即 `retry.fallbackChains.smol`）；真实 session_start 经 handler 把 `@smol` 改写为 `Unisound/u2-flash`；`tsc` 0 error；`bun run test-hook.ts` 49 例全过。
+- 限制：只覆盖 spawn 时选择；运行中 retry 仍由子 OMP session 自己处理，fabric 不集成。只桥接模型，不桥接 omp agent 角色定义本身（systemPrompt/tools/thinking）。
+
 ## 验收
 
-- P0：反模式命中 → 模型下次改用 `cwd` / `omp.read` / `omp.grep` ✅；guard 回归测试 29 例断言全过（含阴性对照）✅；`before_agent_start` 每会话注入一次 fabric brief（`display: false`，压缩后重注），含实测返回形状（`omp.find` 等返回字符串，`omp.bash` 返回 `{ok,output}`，`extensions.*` 返回 `{content,text,isError}`）与「程序内归约后再 return」的示例 ✅；宿主 `bash` 同规则拦截；连续 3 次宿主调用提示合成一个 fabric 程序；`mcp.<server>.<tool>` 报 `Unknown Fabric action` → 指向 `extensions.mcp__<server>_<tool>`；`print(JSON.stringify)` / `.slice(0,N)` / 只 print 不 return 也会被纠正
+- P0：反模式命中 → 模型下次改用 `cwd` / `omp.read` / `omp.grep` ✅；guard 回归测试 50 例全过（含阴性对照）✅；`output_mode` 规则收窄为仅 `omp.*` 调用，`extensions.tgrep_search_code` 的 `output_mode` 放行 ✅；`before_agent_start` 每会话注入一次 fabric brief（`display: false`，压缩后重注），含实测返回形状（`omp.find` 等返回字符串，`omp.bash` 返回 `{ok,output}`，`extensions.*` 返回 `{content,text,isError}`）与「程序内归约后再 return」的示例 ✅；宿主 `bash` 同规则拦截；连续 3 次宿主调用提示合成一个 fabric 程序；`mcp.<server>.<tool>` 报 `Unknown Fabric action` → 指向 `extensions.mcp__<server>_<tool>`；`print(JSON.stringify)` / `.slice(0,N)` / 只 print 不 return 也会被纠正
 - P1：模型问 `omp.bash` 参数 → 返回 schema（含 `cwd`） ✅
 - 工程化：`tsc -p tsconfig.json` 0 error；探针错误能捕获 ✅
-- P3：`cd && cmd` → cwd（omp 已内置，等价完成）；escaping 改写待做
+- P3：`cd && cmd` → cwd（omp 已内置）；`@role` model 桥接 ✅；escaping 改写待做

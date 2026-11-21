@@ -1,9 +1,49 @@
-import type { ExtensionAPI, ToolInfo } from "@oh-my-pi/pi-coding-agent";
+import { resolveRoleChain } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
+import { roleCandidatePool } from "@oh-my-pi/pi-coding-agent/config/model-roles";
+import { settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import type { ExtensionAPI, ExtensionContext, ToolInfo } from "@oh-my-pi/pi-coding-agent";
 
 const SCHEMA_REQUEST = /^\s*@fabric:\s*schema\s+(\S+)/;
 
 const LS_GUIDANCE =
   "`omp.ls` gone. Not in `tools.list`; `ompCoreToolDenied` blocks it too. List/read: `omp.read({ path })`.";
+const ROLE_MODEL = /(\bmodel\s*:\s*["'])(@[A-Za-z0-9_-]+)(["'])/g;
+
+interface ResolvedModel {
+  provider: string;
+  id: string;
+}
+
+// `ctx.models.resolve` expands only the primary plus the built-in role chain. Use the
+// settings-backed role chain so a configured retry.fallbackChains entry is honored too.
+const resolveRoleChainModel = (role: string, ctx: ExtensionContext): ResolvedModel | undefined => {
+  try {
+    const candidate = resolveRoleChain(
+      role,
+      settings,
+      roleCandidatePool(role, settings, ctx.modelRegistry),
+    )[0];
+    return candidate ? { provider: candidate.model.provider, id: candidate.model.id } : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+// Fabric resolves `model` against its own models.aliases plus the visible registry, not OMP
+// model roles. Rewrite `@role` selectors to the concrete provider/id the host resolves.
+export const rewriteRoleModels = (
+  code: string,
+  resolve: (spec: string) => ResolvedModel | undefined,
+): string => {
+  let changed = false;
+  const out = code.replace(ROLE_MODEL, (match, prefix: string, role: string, suffix: string) => {
+    const model = resolve(role);
+    if (!model) return match;
+    changed = true;
+    return `${prefix}${model.provider}/${model.id}${suffix}`;
+  });
+  return changed ? out : code;
+};
 
 // parameters = ArkType schema fn (toJsonSchema() -> JSON). MCP and some extension tools give a schema object.
 const schemaOf = (tool: ToolInfo): unknown => {
@@ -56,6 +96,19 @@ export default function ompFabricPower(pi: ExtensionAPI) {
     requestSchema(pi, match[1]);
     return { handled: true };
   });
+  pi.on("tool_call", (event, ctx) => {
+    if (event.toolName !== "fabric_exec") return;
+    const input = event.input as Record<string, unknown> | undefined;
+    const code = typeof input?.code === "string" ? input.code : "";
+    if (!code || !code.includes("@")) return;
+    const next = rewriteRoleModels(code, (spec) => {
+      const chainModel = resolveRoleChainModel(spec.slice(1), ctx);
+      return chainModel ?? ctx.models.resolve(spec);
+    });
+    if (next === code) return;
+    return { input: { ...(input ?? {}), code: next } };
+  });
+
 
   pi.registerCommand("fabric-schema", {
     description: "query omp tool param schema: /fabric-schema <tool>",

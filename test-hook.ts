@@ -1,4 +1,7 @@
 import handlerFactory from "./hooks/pre/fabric-exec-guard.ts";
+import { rewriteRoleModels } from "./src/index.ts";
+import ompFabricPower from "./src/index.ts";
+let failed = 0;
 
 const handlers: [string, any][] = [];
 await handlerFactory({ on: (e: string, h: any) => handlers.push([e, h]) } as any);
@@ -6,6 +9,30 @@ const h = handlers.find(([e]) => e === "tool_call")?.[1];
 const onStart = handlers.find(([e]) => e === "before_agent_start")?.[1];
 const onSessionStart = handlers.find(([e]) => e === "session_start")?.[1];
 
+
+const extHandlers: [string, any][] = [];
+ompFabricPower({
+  logger: { debug: () => {} },
+  on: (e: string, h: any) => extHandlers.push([e, h]),
+  registerCommand: () => {},
+  getAllTools: () => [],
+  sendUserMessage: () => {},
+} as any);
+const extToolCall = extHandlers.find(([e]) => e === "tool_call")?.[1];
+const extCtx = {
+  models: { resolve: (spec: string) => (spec === "@smol" ? { provider: "Unisound", id: "u2-flash" } : undefined) },
+};
+const extRes = await extToolCall?.(
+  { toolName: "fabric_exec", input: { code: 'agents.spawn({ task: "x", model: "@smol" })' } },
+  extCtx,
+);
+const extOk = extRes?.input?.code === 'agents.spawn({ task: "x", model: "Unisound/u2-flash" })';
+if (!extOk) failed++;
+console.log((extOk ? "ok  " : "FAIL") + " ext-tool-call => " + JSON.stringify(extRes?.input?.code ?? null));
+const extPass = await extToolCall?.({ toolName: "read", input: { path: "x" } }, extCtx);
+const extPassOk = extPass === undefined;
+if (!extPassOk) failed++;
+console.log((extPassOk ? "ok  " : "FAIL") + " ext-non-fabric => " + JSON.stringify(extPass));
 // [name, code, expected] — expected "-" = no hit, otherwise a substring of the injected message.
 const cases: [string, string, string][] = [
   ["forward", 'omp.bash({cmd: "npm test -- --grep ls"})', "-"],
@@ -47,12 +74,12 @@ const cases: [string, string, string][] = [
   ["output-dump", 'const r = await omp.bash({ cmd: "cat x", settle: true }); return { out: String(r.output ?? "") };', "derived"],
   ["output-verdict", 'const r = await omp.bash({ cmd: "x", settle: true }); return { ok: r.ok, output: r.ok ? "" : r.output };', "-"],
   ["block-output-mode", 'omp.grep({ pattern: "x", path: "y", output_mode: "files" })', "not an `omp.*` parameter"],
+  ["ext-output-mode", 'extensions.tgrep_search_code({ pattern: "x", path: "y", output_mode: "files" })', "-"],
 ];
 
 // Cases that must be hard-blocked, not merely nudged.
 const BLOCKED = new Set(["mcp-shape", "read-match", "block-output-mode", "forward-cd", "plain", "quoted-pipe", "sh-null", "pipe-block", "redirect-block", "subshell-block"]);
 
-let failed = 0;
 for (const [name, code, expect] of cases) {
   const res = await h({ toolName: "fabric_exec", input: { code } });
   const msg: string = res?.additionalContext ?? res?.reason ?? "";
@@ -88,7 +115,27 @@ const briefOk = String(b1?.message?.content ?? "").includes("fabric_exec guide")
 if (!briefOk) failed++;
 console.log((briefOk ? "ok  " : "FAIL") + " briefing => " + (briefOk ? "once per session, hidden" : JSON.stringify([b1, b2])));
 
-const total = cases.length + hostCases.length + 2;
+const roleResolve = (spec: string) =>
+  spec === "@smol"
+    ? { provider: "Unisound", id: "u2-flash" }
+    : spec === "@slow"
+      ? { provider: "longcat_cn", id: "LongCat-2.5-Preview" }
+      : undefined;
+const roleCases: [string, string, string][] = [
+  ["role-smol", 'agents.spawn({ task: "x", model: "@smol" })', 'agents.spawn({ task: "x", model: "Unisound/u2-flash" })'],
+  ["role-slow", 'agents.run({ task: "x", model: "@slow" })', 'agents.run({ task: "x", model: "longcat_cn/LongCat-2.5-Preview" })'],
+  ["role-unknown", 'agents.run({ task: "x", model: "@nope" })', 'agents.run({ task: "x", model: "@nope" })'],
+  ["concrete", 'agents.run({ task: "x", model: "Unisound/u2-flash" })', 'agents.run({ task: "x", model: "Unisound/u2-flash" })'],
+  ["not-model", 'agents.run({ task: "use @smol" })', 'agents.run({ task: "use @smol" })'],
+];
+for (const [name, code, expected] of roleCases) {
+  const out = rewriteRoleModels(code, roleResolve);
+  const ok = out === expected;
+  if (!ok) failed++;
+  console.log((ok ? "ok  " : "FAIL") + " " + name + " => " + out);
+}
+
+const total = cases.length + hostCases.length + roleCases.length + 4;
 if (failed > 0) {
   console.log("\n" + failed + "/" + total + " case(s) failed");
   process.exit(1);
