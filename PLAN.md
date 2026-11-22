@@ -188,6 +188,13 @@ fabric 的 `agents.run/spawn/handoff/...` 只认 `provider/id` 或 fabric `model
 - 验证：真实会话探针 `resolveRoleChain("smol", …)` → `["Unisound/u2-flash","baipiao/big-pickle","baipiao/kimi-k3.1-pro"]`（即 `retry.fallbackChains.smol`）；真实 session_start 经 handler 把 `@smol` 改写为 `Unisound/u2-flash`；`tsc` 0 error；`bun run test-hook.ts` 49 例全过。
 - 限制：只覆盖 spawn 时选择；运行中 retry 仍由子 OMP session 自己处理，fabric 不集成。只桥接模型，不桥接 omp agent 角色定义本身（systemPrompt/tools/thinking）。
 
+### host bash 里的 fabric_exec（✅ 完成）
+
+19.1.0 把 discoverable 工具挂成 bash 命令后，模型可能走 `bash` 工具执行 `fabric_exec --code '...'`：code 变成字符串，丢失 fabric 的 code preview/语法高亮。`src/index.ts` 的 `tool_call` 在 `bash` 命令匹配 `fabric_exec` 且 `pi.getActiveTools()` 含 `fabric_exec` 时 block，提示改用 `fabric_exec` 工具。条件判断保证在 `fabric_exec` 被挂载的会话（工具不在 active set）不拦，避免切断唯一入口。
+
+- 根因修复仍是 omp-fabric 侧把 `fabric_exec` 定义 `loadMode: "essential"`；本插件没有 host API 钉顶层工具（`setActiveTools` 会被重新挂载，`ToolInfo` 不暴露 `loadMode`，扩展不能写 `tools.commands`）。
+- 验证：`tsc -p tsconfig.json` 0 error；临时脚本断言 `blocked.block === true`、普通 bash 不拦、active set 无 `fabric_exec` 时不拦（脚本已删）。
+
 ## 验收
 
 - P0：反模式命中 → 模型下次改用 `cwd` / `omp.read` / `omp.grep` ✅；guard 回归测试 50 例全过（含阴性对照）✅；`output_mode` 规则收窄为仅 `omp.*` 调用，`extensions.tgrep_search_code` 的 `output_mode` 放行 ✅；`before_agent_start` 每会话注入一次 fabric brief（`display: false`，压缩后重注），含实测返回形状（`omp.find` 等返回字符串，`omp.bash` 返回 `{ok,output}`，`extensions.*` 返回 `{content,text,isError}`）与「程序内归约后再 return」的示例 ✅；宿主 `bash` 同规则拦截；连续 3 次宿主调用提示合成一个 fabric 程序；`mcp.<server>.<tool>` 报 `Unknown Fabric action` → 指向 `extensions.mcp__<server>_<tool>`；`print(JSON.stringify)` / `.slice(0,N)` / 只 print 不 return 也会被纠正

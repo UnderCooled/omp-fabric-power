@@ -97,6 +97,21 @@ export default function ompFabricPower(pi: ExtensionAPI) {
     return { handled: true };
   });
   pi.on("tool_call", (event, ctx) => {
+    if (event.toolName === "bash") {
+      const command = (event.input as { command?: unknown } | undefined)?.command;
+      if (
+        typeof command === "string" &&
+        /(?:^|[\s;&|(])fabric_exec(?:\s|$)/.test(command) &&
+        pi.getActiveTools().includes("fabric_exec")
+      ) {
+        return {
+          block: true,
+          reason:
+            "use the `fabric_exec` tool directly; `fabric_exec --code` inside host bash loses the code preview and is not the supported call shape",
+        };
+      }
+      return;
+    }
     if (event.toolName !== "fabric_exec") return;
     const input = event.input as Record<string, unknown> | undefined;
     const code = typeof input?.code === "string" ? input.code : "";
