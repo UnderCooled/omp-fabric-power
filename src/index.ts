@@ -89,6 +89,11 @@ const requestSchema = (pi: ExtensionAPI, query: string): void => {
 
 export default function ompFabricPower(pi: ExtensionAPI) {
   pi.logger.debug("omp-fabric-power loaded");
+  let taskSuggested = false;
+  pi.on("session_start", () => {
+    taskSuggested = false;
+    pi.appendEntry("fabric-power-tools", { tools: pi.getActiveTools() });
+  });
 
   pi.on("input", (event) => {
     const match = SCHEMA_REQUEST.exec(event.text);
@@ -114,6 +119,9 @@ export default function ompFabricPower(pi: ExtensionAPI) {
       return;
     }
     if (event.toolName === "task" && ctx.agent.kind === "main") {
+      if (taskSuggested) return;
+      if (!pi.getActiveTools().includes("fabric_exec")) return;
+      taskSuggested = true;
       return {
         additionalContext:
           "omp `task` children only get the tools in their agent definition. For fabric-shaped work, prefer `fabric_exec` with `agents.spawn`/`agents.run`: the child shares the fabric tool surface and can recurse.",

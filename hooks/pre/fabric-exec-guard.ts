@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import type { HookAPI } from "@oh-my-pi/pi-coding-agent/extensibility/hooks";
+import type { HookAPI, HookContext } from "@oh-my-pi/pi-coding-agent/extensibility/hooks";
 
 // Windows-only shell traps: `bash` lands in WSL, backslash paths, supervised PATH resolution.
 const WINDOWS_HOST = process.platform === "win32";
@@ -177,12 +177,30 @@ const blockingFor = (code: string): string[] => {
   return out;
 };
 
+// The extension records the session's live tool roster on session_start; the hook
+// reads it to stay quiet in sessions where fabric_exec is not reachable.
+const fabricAvailable = (ctx: HookContext): boolean => {
+  const entries = ctx.sessionManager.getEntries();
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const e = entries[i];
+    if (e.type === "custom" && e.customType === "fabric-power-tools") {
+      const data: unknown = e.data;
+      if (data && typeof data === "object" && "tools" in data) {
+        const tools: unknown = data.tools;
+        return Array.isArray(tools) && tools.includes("fabric_exec");
+      }
+      return false;
+    }
+  }
+  return true;
+};
+
 // Host tools one fabric program could have batched; a streak this long gets a nudge.
 const HOST_TOOLS = new Set(["read", "grep", "find", "glob", "bash", "write", "edit"]);
 const HOST_STREAK_NUDGE = 3;
 
-// Injected once per session (and again after compaction) so a model that never read the
-// fabric docs still writes fabric-shaped programs before its first tool call.
+// Injected once per session so a model that never read the fabric docs still writes
+// fabric-shaped programs before its first tool call. Compaction injects a short reminder.
 const BRIEFING = [
   "fabric_exec briefing (mandatory for this session)",
   "",
@@ -214,9 +232,12 @@ const BRIEFING = [
   'return { total: lines.length, tests: lines.filter((l) => l.includes("Test")).length };',
 ].join("\n");
 
+const REMINDER =
+  "fabric_exec reminder: `fabric_exec` runs TypeScript with `omp.*` (read/grep/bash/edit/write); the full guide is in skill://fabric-exec.";
+
 // The skill file is the single source of truth: it is inlined into the first prompt of a
-// session (and again after compaction) so a model that never loaded it still starts with
-// the full guide. Read per injection, so editing the skill needs no restart.
+// session so a model that never loaded it still starts with the full guide. Read per
+// injection, so editing the skill needs no restart.
 const SKILL_PATH = "C:/Users/unco/.omp/agent/skills/fabric-exec/SKILL.md";
 const briefing = (): string => {
   try {
@@ -232,24 +253,36 @@ const briefing = (): string => {
 export default function (pi: HookAPI) {
   let hostStreak = 0;
   let needsBriefing = true;
+  let needsReminder = false;
+  let nudgeBudget = 3;
   pi.on("session_start", () => {
     hostStreak = 0;
     needsBriefing = true;
+    needsReminder = false;
+    nudgeBudget = 3;
   });
   pi.on("session_compact", () => {
-    needsBriefing = true;
+    needsReminder = true;
   });
   pi.on("before_agent_start", (_event, ctx) => {
     // `parentSession` is set on every spawned child (task tool, /tan, ...). Those
     // agents have their own tool roster; the fabric briefing is main-session only.
     if (ctx.sessionManager.getHeader()?.parentSession) return;
-    if (!needsBriefing) return;
-    needsBriefing = false;
-    return { message: { customType: "fabric-power-briefing", content: briefing(), display: false } };
+    if (!fabricAvailable(ctx)) return;
+    if (needsBriefing) {
+      needsBriefing = false;
+      needsReminder = false;
+      return { message: { customType: "fabric-power-briefing", content: briefing(), display: false } };
+    }
+    if (needsReminder) {
+      needsReminder = false;
+      return { message: { customType: "fabric-power-briefing", content: REMINDER, display: false } };
+    }
   });
 
   pi.on("tool_call", async (event, ctx) => {
     if (ctx.sessionManager.getHeader()?.parentSession) return;
+    if (!fabricAvailable(ctx)) return;
     const input = event.input as Record<string, unknown>;
     if (event.toolName === "fabric_exec") {
       hostStreak = 0;
@@ -266,10 +299,16 @@ export default function (pi: HookAPI) {
     if (event.toolName === "bash") {
       const command = String(input.command ?? input.cmd ?? "");
       const hits = command ? hitsFor([command], "") : [];
-      if (hits.length > 0) return { additionalContext: "host `bash` — do it in `fabric_exec`: " + hits.join("; ") };
+      if (hits.length > 0) {
+        if (nudgeBudget <= 0) return;
+        nudgeBudget--;
+        return { additionalContext: "host `bash` — do it in `fabric_exec`: " + hits.join("; ") };
+      }
     }
     if (hostStreak < HOST_STREAK_NUDGE) return;
     hostStreak = 0;
+    if (nudgeBudget <= 0) return;
+    nudgeBudget--;
     return { additionalContext: "3 host tool calls in a row — batch related work into one `fabric_exec` program (`omp.read` / `omp.grep` / `omp.bash`); one program beats three round trips." };
   });
 }

@@ -8,7 +8,18 @@ await handlerFactory({ on: (e: string, h: any) => handlers.push([e, h]) } as any
 const h = handlers.find(([e]) => e === "tool_call")?.[1];
 const onStart = handlers.find(([e]) => e === "before_agent_start")?.[1];
 const onSessionStart = handlers.find(([e]) => e === "session_start")?.[1];
-const mainCtx = { sessionManager: { getHeader: () => ({}) } };
+const mainCtx = {
+  sessionManager: {
+    getHeader: () => ({}),
+    getEntries: () => [{ type: "custom", customType: "fabric-power-tools", data: { tools: ["fabric_exec", "read", "bash"] } }],
+  },
+};
+const noFabricCtx = {
+  sessionManager: {
+    getHeader: () => ({}),
+    getEntries: () => [{ type: "custom", customType: "fabric-power-tools", data: { tools: ["read", "bash"] } }],
+  },
+};
 const subCtx = { sessionManager: { getHeader: () => ({ parentSession: "parent.jsonl" }) } };
 
 
@@ -20,6 +31,7 @@ ompFabricPower({
   getAllTools: () => [],
   getActiveTools: () => ["fabric_exec"],
   sendUserMessage: () => {},
+  appendEntry: () => {},
 } as any);
 const extToolCall = extHandlers.find(([e]) => e === "tool_call")?.[1];
 const extCtx = {
@@ -165,7 +177,66 @@ for (const [name, code, expected] of roleCases) {
   console.log((ok ? "ok  " : "FAIL") + " " + name + " => " + out);
 }
 
-const total = cases.length + hostCases.length + roleCases.length + 10;
+// no-fabric session: briefing and host-tool nudges stay quiet.
+await onSessionStart?.();
+const bNoFabric = await onStart?.({}, noFabricCtx);
+const bNoFabricOk = bNoFabric === undefined;
+if (!bNoFabricOk) failed++;
+console.log((bNoFabricOk ? "ok  " : "FAIL") + " briefing-no-fabric => " + JSON.stringify(bNoFabric));
+const nudgeNoFabric = await h({ toolName: "bash", input: { command: "cd /x && ls" } }, noFabricCtx);
+const nudgeNoFabricOk = nudgeNoFabric === undefined;
+if (!nudgeNoFabricOk) failed++;
+console.log((nudgeNoFabricOk ? "ok  " : "FAIL") + " nudge-no-fabric => " + JSON.stringify(nudgeNoFabric));
+
+// compaction replaces the full guide with a one-line reminder.
+await onSessionStart?.();
+const bFull = await onStart?.({}, mainCtx);
+const onCompact = handlers.find(([e]) => e === "session_compact")?.[1];
+await onCompact?.();
+const bReminder = await onStart?.({}, mainCtx);
+const bReminderOk =
+  String(bFull?.message?.content ?? "").includes("fabric_exec guide") &&
+  String(bReminder?.message?.content ?? "").includes("fabric_exec reminder") &&
+  String(bReminder?.message?.content ?? "").length < 400;
+if (!bReminderOk) failed++;
+console.log((bReminderOk ? "ok  " : "FAIL") + " briefing-reminder => " + (bReminderOk ? "short reminder after compact" : JSON.stringify(bReminder)));
+
+// nudge budget: three host-tool nudges, then silence.
+await onSessionStart?.();
+const budget: any[] = [];
+for (let i = 0; i < 4; i++) budget.push(await h({ toolName: "bash", input: { command: "cd /x && ls" } }, mainCtx));
+const budgetOk =
+  budget.slice(0, 3).every((r) => String(r?.additionalContext ?? "").includes("fabric_exec")) &&
+  budget[3] === undefined;
+if (!budgetOk) failed++;
+console.log((budgetOk ? "ok  " : "FAIL") + " nudge-budget => " + JSON.stringify(budget.map((r) => r?.additionalContext ?? null)));
+
+// task suggestion: once per session, and only with fabric_exec active.
+const extSessionStart = extHandlers.find(([e]) => e === "session_start")?.[1];
+await extSessionStart?.();
+const t1 = await extToolCall?.({ toolName: "task", input: {} }, extCtx);
+const t2 = await extToolCall?.({ toolName: "task", input: {} }, extCtx);
+const taskOnceOk = String(t1?.additionalContext ?? "").includes("agents.spawn") && t2 === undefined;
+if (!taskOnceOk) failed++;
+console.log((taskOnceOk ? "ok  " : "FAIL") + " ext-task-once => " + JSON.stringify([t1?.additionalContext ?? null, t2]));
+
+const extHandlers2: [string, any][] = [];
+ompFabricPower({
+  logger: { debug: () => {} },
+  on: (e: string, h: any) => extHandlers2.push([e, h]),
+  registerCommand: () => {},
+  getAllTools: () => [],
+  getActiveTools: () => [],
+  sendUserMessage: () => {},
+  appendEntry: () => {},
+} as any);
+const extToolCall2 = extHandlers2.find(([e]) => e === "tool_call")?.[1];
+const tNoFabric = await extToolCall2?.({ toolName: "task", input: {} }, extCtx);
+const tNoFabricOk = tNoFabric === undefined;
+if (!tNoFabricOk) failed++;
+console.log((tNoFabricOk ? "ok  " : "FAIL") + " ext-task-no-fabric => " + JSON.stringify(tNoFabric));
+
+const total = cases.length + hostCases.length + roleCases.length + 16;
 if (failed > 0) {
   console.log("\n" + failed + "/" + total + " case(s) failed");
   process.exit(1);

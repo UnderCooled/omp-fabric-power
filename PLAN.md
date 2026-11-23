@@ -201,9 +201,18 @@ omp `task` 子代理的工具集来自 agent 定义，插件无法注入；要�
 
 - 验证：`tsc` 0 error；`bun run test-hook.ts` 56 例全过（新增 `ext-bash-subagent`、`ext-task-subagent`、`briefing-subagent`、`host-streak-subagent-reset`）。
 
+### nudge 收敛（✅ 完成）
+
+`before_agent_start` 的简报改为每会话一次；`session_compact` 只设短提醒（`fabric_exec reminder`，<400 字符），不再重注全文。`tool_call` 的宿主 nudge（bash 命中、3 连击）改为每会话 3 次预算，用完即静默；`fabric_exec` 用法纠正不设预算（只纠正已执行的调用）。
+
+- 可用性门控：`src/index.ts` 在 `session_start` 写 `fabric-power-tools` custom entry（`pi.getActiveTools()`）；hook 读该 entry，若 `fabric_exec` 不在 active set 则跳过简报与全部 nudge。无 entry 时按旧行为放行。
+- `task` 建议：`ctx.agent.kind === "main"` 且 `pi.getActiveTools()` 含 `fabric_exec`，每会话只建议一次。
+- 与 `pi-deferred-context-engine` 的关系：`~/.omp/agent/deferred-tools.json` 把 `fabric_exec` 列入 `alwaysActive`/`neverDefer`，所以本配置下始终可用；DCE 不注入本插件的简报，重复提示来自 hook 的 compaction 重注。
+- 验证：`tsc` 0 error；`bun run test-hook.ts` 62 例全过（新增 `briefing-no-fabric`、`nudge-no-fabric`、`briefing-reminder`、`nudge-budget`、`ext-task-once`、`ext-task-no-fabric`）。
+
 ## 验收
 
-- P0：反模式命中 → 模型下次改用 `cwd` / `omp.read` / `omp.grep` ✅；guard 回归测试 56 例全过（含阴性对照）✅；`output_mode` 规则收窄为仅 `omp.*` 调用，`extensions.tgrep_search_code` 的 `output_mode` 放行 ✅；`before_agent_start` 主会话注入一次 fabric brief（子代理跳过，`display: false`，压缩后重注），含实测返回形状（`omp.find` 等返回字符串，`omp.bash` 返回 `{ok,output}`，`extensions.*` 返回 `{content,text,isError}`）与「程序内归约后再 return」的示例 ✅；宿主 `bash` 同规则拦截；连续 3 次宿主调用提示合成一个 fabric 程序；`mcp.<server>.<tool>` 报 `Unknown Fabric action` → 指向 `extensions.mcp__<server>_<tool>`；`print(JSON.stringify)` / `.slice(0,N)` / 只 print 不 return 也会被纠正
+- P0：反模式命中 → 模型下次改用 `cwd` / `omp.read` / `omp.grep` ✅；guard 回归测试 62 例全过（含阴性对照）✅；`output_mode` 规则收窄为仅 `omp.*` 调用，`extensions.tgrep_search_code` 的 `output_mode` 放行 ✅；`before_agent_start` 主会话注入一次 fabric brief（子代理跳过，`display: false`，压缩后仅短提醒），含实测返回形状（`omp.find` 等返回字符串，`omp.bash` 返回 `{ok,output}`，`extensions.*` 返回 `{content,text,isError}`）与「程序内归约后再 return」的示例 ✅；宿主 `bash` 同规则拦截；连续 3 次宿主调用提示合成一个 fabric 程序；`mcp.<server>.<tool>` 报 `Unknown Fabric action` → 指向 `extensions.mcp__<server>_<tool>`；`print(JSON.stringify)` / `.slice(0,N)` / 只 print 不 return 也会被纠正
 - P1：模型问 `omp.bash` 参数 → 返回 schema（含 `cwd`） ✅
 - 工程化：`tsc -p tsconfig.json` 0 error；探针错误能捕获 ✅
 - P3：`cd && cmd` → cwd（omp 已内置）；`@role` model 桥接 ✅；escaping 改写待做
