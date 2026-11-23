@@ -90,9 +90,14 @@ const requestSchema = (pi: ExtensionAPI, query: string): void => {
 export default function ompFabricPower(pi: ExtensionAPI) {
   pi.logger.debug("omp-fabric-power loaded");
   let taskSuggested = false;
+  const recordTools = () => pi.appendEntry("fabric-power-tools", { tools: pi.getActiveTools() });
   pi.on("session_start", () => {
     taskSuggested = false;
-    pi.appendEntry("fabric-power-tools", { tools: pi.getActiveTools() });
+    recordTools();
+  });
+  pi.on("session_switch", () => {
+    taskSuggested = false;
+    recordTools();
   });
 
   pi.on("input", (event) => {
