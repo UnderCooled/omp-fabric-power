@@ -102,6 +102,7 @@ export default function ompFabricPower(pi: ExtensionAPI) {
       if (
         typeof command === "string" &&
         /(?:^|[\s;&|(])fabric_exec(?:\s|$)/.test(command) &&
+        ctx.agent.kind === "main" &&
         pi.getActiveTools().includes("fabric_exec")
       ) {
         return {
@@ -111,6 +112,12 @@ export default function ompFabricPower(pi: ExtensionAPI) {
         };
       }
       return;
+    }
+    if (event.toolName === "task" && ctx.agent.kind === "main") {
+      return {
+        additionalContext:
+          "omp `task` children only get the tools in their agent definition. For fabric-shaped work, prefer `fabric_exec` with `agents.spawn`/`agents.run`: the child shares the fabric tool surface and can recurse.",
+      };
     }
     if (event.toolName !== "fabric_exec") return;
     const input = event.input as Record<string, unknown> | undefined;

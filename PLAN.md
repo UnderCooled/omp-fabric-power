@@ -195,9 +195,15 @@ fabric 的 `agents.run/spawn/handoff/...` 只认 `provider/id` 或 fabric `model
 - 根因修复仍是 omp-fabric 侧把 `fabric_exec` 定义 `loadMode: "essential"`；本插件没有 host API 钉顶层工具（`setActiveTools` 会被重新挂载，`ToolInfo` 不暴露 `loadMode`，扩展不能写 `tools.commands`）。
 - 验证：`tsc -p tsconfig.json` 0 error；临时脚本断言 `blocked.block === true`、普通 bash 不拦、active set 无 `fabric_exec` 时不拦（脚本已删）。
 
+### 主会话限定（✅ 完成）
+
+omp `task` 子代理的工具集来自 agent 定义，插件无法注入；要求它 `fabric_exec` 容易卡死。`SessionHeader.parentSession` 在子代理 session 里指向父会话（实测 `AudioSystem.jsonl:2`），主会话没有。hook 用它把 fabric 简报与 `tool_call` nudge 限定在主会话；`src/index.ts` 的 bash block 与 `task` 建议用 `ctx.agent.kind === "main"` 限定。主会话调 `task` 时只建议改用 fabric 的 `agents.spawn`/`agents.run`，不强制。
+
+- 验证：`tsc` 0 error；`bun run test-hook.ts` 56 例全过（新增 `ext-bash-subagent`、`ext-task-subagent`、`briefing-subagent`、`host-streak-subagent-reset`）。
+
 ## 验收
 
-- P0：反模式命中 → 模型下次改用 `cwd` / `omp.read` / `omp.grep` ✅；guard 回归测试 50 例全过（含阴性对照）✅；`output_mode` 规则收窄为仅 `omp.*` 调用，`extensions.tgrep_search_code` 的 `output_mode` 放行 ✅；`before_agent_start` 每会话注入一次 fabric brief（`display: false`，压缩后重注），含实测返回形状（`omp.find` 等返回字符串，`omp.bash` 返回 `{ok,output}`，`extensions.*` 返回 `{content,text,isError}`）与「程序内归约后再 return」的示例 ✅；宿主 `bash` 同规则拦截；连续 3 次宿主调用提示合成一个 fabric 程序；`mcp.<server>.<tool>` 报 `Unknown Fabric action` → 指向 `extensions.mcp__<server>_<tool>`；`print(JSON.stringify)` / `.slice(0,N)` / 只 print 不 return 也会被纠正
+- P0：反模式命中 → 模型下次改用 `cwd` / `omp.read` / `omp.grep` ✅；guard 回归测试 56 例全过（含阴性对照）✅；`output_mode` 规则收窄为仅 `omp.*` 调用，`extensions.tgrep_search_code` 的 `output_mode` 放行 ✅；`before_agent_start` 主会话注入一次 fabric brief（子代理跳过，`display: false`，压缩后重注），含实测返回形状（`omp.find` 等返回字符串，`omp.bash` 返回 `{ok,output}`，`extensions.*` 返回 `{content,text,isError}`）与「程序内归约后再 return」的示例 ✅；宿主 `bash` 同规则拦截；连续 3 次宿主调用提示合成一个 fabric 程序；`mcp.<server>.<tool>` 报 `Unknown Fabric action` → 指向 `extensions.mcp__<server>_<tool>`；`print(JSON.stringify)` / `.slice(0,N)` / 只 print 不 return 也会被纠正
 - P1：模型问 `omp.bash` 参数 → 返回 schema（含 `cwd`） ✅
 - 工程化：`tsc -p tsconfig.json` 0 error；探针错误能捕获 ✅
 - P3：`cd && cmd` → cwd（omp 已内置）；`@role` model 桥接 ✅；escaping 改写待做

@@ -8,6 +8,8 @@ await handlerFactory({ on: (e: string, h: any) => handlers.push([e, h]) } as any
 const h = handlers.find(([e]) => e === "tool_call")?.[1];
 const onStart = handlers.find(([e]) => e === "before_agent_start")?.[1];
 const onSessionStart = handlers.find(([e]) => e === "session_start")?.[1];
+const mainCtx = { sessionManager: { getHeader: () => ({}) } };
+const subCtx = { sessionManager: { getHeader: () => ({ parentSession: "parent.jsonl" }) } };
 
 
 const extHandlers: [string, any][] = [];
@@ -16,10 +18,12 @@ ompFabricPower({
   on: (e: string, h: any) => extHandlers.push([e, h]),
   registerCommand: () => {},
   getAllTools: () => [],
+  getActiveTools: () => ["fabric_exec"],
   sendUserMessage: () => {},
 } as any);
 const extToolCall = extHandlers.find(([e]) => e === "tool_call")?.[1];
 const extCtx = {
+  agent: { kind: "main" },
   models: { resolve: (spec: string) => (spec === "@smol" ? { provider: "Unisound", id: "u2-flash" } : undefined) },
 };
 const extRes = await extToolCall?.(
@@ -33,6 +37,22 @@ const extPass = await extToolCall?.({ toolName: "read", input: { path: "x" } }, 
 const extPassOk = extPass === undefined;
 if (!extPassOk) failed++;
 console.log((extPassOk ? "ok  " : "FAIL") + " ext-non-fabric => " + JSON.stringify(extPass));
+const extBash = await extToolCall?.({ toolName: "bash", input: { command: "fabric_exec --code 'x'" } }, extCtx);
+const extBashOk = extBash?.block === true && String(extBash?.reason ?? "").includes("fabric_exec");
+if (!extBashOk) failed++;
+console.log((extBashOk ? "ok  " : "FAIL") + " ext-bash-block => " + JSON.stringify(extBash?.reason ?? null));
+const extBashSub = await extToolCall?.({ toolName: "bash", input: { command: "fabric_exec --code 'x'" } }, { ...extCtx, agent: { kind: "sub" } });
+const extBashSubOk = extBashSub === undefined;
+if (!extBashSubOk) failed++;
+console.log((extBashSubOk ? "ok  " : "FAIL") + " ext-bash-subagent => " + JSON.stringify(extBashSub));
+const extTask = await extToolCall?.({ toolName: "task", input: {} }, extCtx);
+const extTaskOk = String(extTask?.additionalContext ?? "").includes("agents.spawn");
+if (!extTaskOk) failed++;
+console.log((extTaskOk ? "ok  " : "FAIL") + " ext-task-suggest => " + JSON.stringify(extTask?.additionalContext ?? null));
+const extTaskSub = await extToolCall?.({ toolName: "task", input: {} }, { ...extCtx, agent: { kind: "sub" } });
+const extTaskSubOk = extTaskSub === undefined;
+if (!extTaskSubOk) failed++;
+console.log((extTaskSubOk ? "ok  " : "FAIL") + " ext-task-subagent => " + JSON.stringify(extTaskSub));
 // [name, code, expected] — expected "-" = no hit, otherwise a substring of the injected message.
 const cases: [string, string, string][] = [
   ["forward", 'omp.bash({cmd: "npm test -- --grep ls"})', "-"],
@@ -81,7 +101,7 @@ const cases: [string, string, string][] = [
 const BLOCKED = new Set(["mcp-shape", "read-match", "block-output-mode", "forward-cd", "plain", "quoted-pipe", "sh-null", "pipe-block", "redirect-block", "subshell-block"]);
 
 for (const [name, code, expect] of cases) {
-  const res = await h({ toolName: "fabric_exec", input: { code } });
+  const res = await h({ toolName: "fabric_exec", input: { code } }, mainCtx);
   const msg: string = res?.additionalContext ?? res?.reason ?? "";
   const ok = (expect === "-" ? msg === "" : msg.includes(expect)) && (BLOCKED.has(name) === !!res?.block);
   if (!ok) failed++;
@@ -92,7 +112,7 @@ const hostCases: [string, string, string][] = [
   ["host-bash", "cd /x && ls && git status --short | head -30", "omp.read"],
 ];
 for (const [name, command, expect] of hostCases) {
-  const res = await h({ toolName: "bash", input: { command } });
+  const res = await h({ toolName: "bash", input: { command } }, mainCtx);
   const msg: string = res?.additionalContext ?? "";
   const ok = expect === "-" ? msg === "" : msg.includes(expect);
   if (!ok) failed++;
@@ -100,20 +120,30 @@ for (const [name, command, expect] of hostCases) {
 }
 
 // streak: a fabric_exec resets the counter; the 3rd consecutive host call nudges.
-await h({ toolName: "fabric_exec", input: { code: 'print("x")' } });
+await h({ toolName: "fabric_exec", input: { code: 'print("x")' } }, mainCtx);
 const streak: any[] = [];
-for (let i = 0; i < 3; i++) streak.push(await h({ toolName: "read", input: { path: "x" } }));
+for (let i = 0; i < 3; i++) streak.push(await h({ toolName: "read", input: { path: "x" } }, mainCtx));
 const streakOk = !streak[0] && !streak[1] && String(streak[2]?.additionalContext ?? "").includes("batch");
 if (!streakOk) failed++;
 console.log((streakOk ? "ok  " : "FAIL") + " host-streak => " + JSON.stringify(streak.map((r) => r?.additionalContext ?? null)));
 
 // briefing: fires on the first before_agent_start of a session, then stays quiet.
 await onSessionStart?.();
-const b1 = await onStart?.();
-const b2 = await onStart?.();
+const b1 = await onStart?.({}, mainCtx);
+const b2 = await onStart?.({}, mainCtx);
 const briefOk = String(b1?.message?.content ?? "").includes("fabric_exec guide") && b2 === undefined;
 if (!briefOk) failed++;
 console.log((briefOk ? "ok  " : "FAIL") + " briefing => " + (briefOk ? "once per session, hidden" : JSON.stringify([b1, b2])));
+await onSessionStart?.();
+const subBrief = await onStart?.({}, subCtx);
+const subBriefOk = subBrief === undefined;
+if (!subBriefOk) failed++;
+console.log((subBriefOk ? "ok  " : "FAIL") + " briefing-subagent => " + JSON.stringify(subBrief));
+await h({ toolName: "read", input: { path: "x" } }, subCtx);
+const subStreak = await h({ toolName: "read", input: { path: "x" } }, mainCtx);
+const subStreakOk = subStreak === undefined;
+if (!subStreakOk) failed++;
+console.log((subStreakOk ? "ok  " : "FAIL") + " host-streak-subagent-reset => " + JSON.stringify(subStreak?.additionalContext ?? null));
 
 const roleResolve = (spec: string) =>
   spec === "@smol"
@@ -135,7 +165,7 @@ for (const [name, code, expected] of roleCases) {
   console.log((ok ? "ok  " : "FAIL") + " " + name + " => " + out);
 }
 
-const total = cases.length + hostCases.length + roleCases.length + 4;
+const total = cases.length + hostCases.length + roleCases.length + 10;
 if (failed > 0) {
   console.log("\n" + failed + "/" + total + " case(s) failed");
   process.exit(1);

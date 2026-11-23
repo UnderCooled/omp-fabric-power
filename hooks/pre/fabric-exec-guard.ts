@@ -239,13 +239,17 @@ export default function (pi: HookAPI) {
   pi.on("session_compact", () => {
     needsBriefing = true;
   });
-  pi.on("before_agent_start", () => {
+  pi.on("before_agent_start", (_event, ctx) => {
+    // `parentSession` is set on every spawned child (task tool, /tan, ...). Those
+    // agents have their own tool roster; the fabric briefing is main-session only.
+    if (ctx.sessionManager.getHeader()?.parentSession) return;
     if (!needsBriefing) return;
     needsBriefing = false;
     return { message: { customType: "fabric-power-briefing", content: briefing(), display: false } };
   });
 
-  pi.on("tool_call", async (event) => {
+  pi.on("tool_call", async (event, ctx) => {
+    if (ctx.sessionManager.getHeader()?.parentSession) return;
     const input = event.input as Record<string, unknown>;
     if (event.toolName === "fabric_exec") {
       hostStreak = 0;
