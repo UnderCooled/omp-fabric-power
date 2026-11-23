@@ -77,6 +77,7 @@ const cases: [string, string, string][] = [
   ["js-cdp", 'omp.bash({cmd: "bun R:/agent_tmp/macro-check.mjs"})', "print JSON"],
   ["js-eval", 'omp.bash({cmd: "node -e process.exit(0)"})', "-"],
   ["sh-bash", 'omp.bash({cmd: "bash -c ls"})', "WSL"],
+  ["sh-bash-quoted", `omp.bash({cmd: "jq.exe -r 'host .bash.'"})`, "-"],
   ["sh-null", 'omp.bash({cmd: "adb logcat 2>$null"})', "stdout and stderr"],
   ["sh-null-bare", 'omp.bash({cmd: "adb logcat $null"})', "$null"],
   ["sh-env", 'omp.bash({cmd: "echo $env:PATH"})', "$env"],

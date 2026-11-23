@@ -208,7 +208,8 @@ omp `task` 子代理的工具集来自 agent 定义，插件无法注入；要�
 - 可用性门控：`src/index.ts` 在 `session_start` / `session_switch`（resume）写 `fabric-power-tools` custom entry（`pi.getActiveTools()`）；hook 读该 entry，若 `fabric_exec` 不在 active set 则跳过简报与全部 nudge。无 entry 时按旧行为放行。
 - `task` 建议：`ctx.agent.kind === "main"` 且 `pi.getActiveTools()` 含 `fabric_exec`，每会话只建议一次。
 - 与 `pi-deferred-context-engine` 的关系：`~/.omp/agent/deferred-tools.json` 把 `fabric_exec` 列入 `alwaysActive`/`neverDefer`，所以本配置下始终可用；DCE 不注入本插件的简报，重复提示来自 hook 的 compaction 重注。
-- 验证：`tsc` 0 error；`bun run test-hook.ts` 62 例全过（新增 `briefing-no-fabric`、`nudge-no-fabric`、`briefing-reminder`、`nudge-budget`、`ext-task-once`、`ext-task-no-fabric`）。
+- 引号剥离：`bash` / `$null` / `$env:` / `%X%` 规则先 `unquoted(cmd)`，避免命令参数里的 `bash`（如 jq 模式）误报。
+- 验证：`tsc` 0 error；`bun run test-hook.ts` 63 例全过（含 `briefing-no-fabric`、`nudge-no-fabric`、`briefing-reminder`、`nudge-budget`、`ext-task-once`、`ext-task-no-fabric`、`sh-bash-quoted`）。
 
 ## 验收
 

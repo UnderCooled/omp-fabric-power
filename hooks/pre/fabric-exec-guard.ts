@@ -88,13 +88,13 @@ const hitsFor = (cmds: string[], code: string): string[] => {
     }
 
     // Windows-only: brush 就是 bash，`bash` 关键字会落到 WSL Linux。
-    if (WINDOWS_HOST && /\bbash(?:\.exe)?\b/.test(cmd)) {
+    if (WINDOWS_HOST && /\bbash(?:\.exe)?\b/.test(unquoted(cmd))) {
       hits.add("`bash` resolves to WSL Linux here, not brush — brush already is bash; drop the `bash -c` wrapper");
     }
     // PowerShell / cmd 专有语法（各平台都不算 bash）。
-    if (/\$null\b/.test(cmd)) hits.add("`$null` is PowerShell, not bash — use `/dev/null`");
-    if (/\$env:/.test(cmd)) hits.add("`$env:X` is PowerShell, not bash — use `$X`");
-    if (/%[A-Za-z][A-Za-z0-9_]*%/.test(cmd)) hits.add("`%X%` is cmd.exe, not bash — use `$X`");
+    if (/\$null\b/.test(unquoted(cmd))) hits.add("`$null` is PowerShell, not bash — use `/dev/null`");
+    if (/\$env:/.test(unquoted(cmd))) hits.add("`$env:X` is PowerShell, not bash — use `$X`");
+    if (/%[A-Za-z][A-Za-z0-9_]*%/.test(unquoted(cmd))) hits.add("`%X%` is cmd.exe, not bash — use `$X`");
     // Windows-only: 路径里的反斜杠在 bash 里是转义符。只认盘符绝对路径或多层相对路径 ——
     // 宽匹配（\w\\\w）会误伤正则（foo\b、a\w），已收窄。
     if (WINDOWS_HOST && (/[A-Za-z]:\\/.test(cmd) || /(?:^|[\s"'=])\w+(?:\\\w+){2,}/.test(cmd))) {
