@@ -9,7 +9,7 @@ An OMP plugin that corrects anti-pattern calls in the model's `fabric_exec`. Thr
 ## Install
 
 ```sh
-omp plugin link .
+omp plugin install github:UnderCooled/omp-fabric-power
 ```
 
 `omp plugin doctor` should pass and the log should show `omp-fabric-power loaded`. After editing `src/index.ts` or `hooks/pre/*.ts` you **must restart the session**: hooks are not hot-reloaded; the plugin dir is a symlink to the repo, but the modules are already in memory.
