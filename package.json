@@ -2,6 +2,7 @@
   "name": "omp-fabric-power",
   "version": "0.1.0",
   "type": "module",
+  "license": "MIT",
   "files": ["src", "hooks"],
   "omp": {
     "extensions": ["./src/index.ts"]
