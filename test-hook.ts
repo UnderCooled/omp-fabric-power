@@ -1,3 +1,6 @@
+import { writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import handlerFactory from "./hooks/pre/fabric-exec-guard.ts";
 import { rewriteRoleModels } from "./src/index.ts";
 import ompFabricPower from "./src/index.ts";
@@ -117,7 +120,12 @@ const cases: [string, string, string][] = [
 // Cases that must be hard-blocked, not merely nudged.
 const BLOCKED = new Set(["mcp-shape", "read-match", "block-output-mode", "forward-cd", "plain", "quoted-pipe", "sh-null", "pipe-block", "redirect-block", "subshell-block", "bg-block", "cmd-space-block"]);
 
-for (const [name, code, expect] of cases) {
+// Gates behind `WINDOWS_HOST` cannot fire elsewhere, so their cases would assert
+// behavior this host can never produce. Skipped only where the rule is compiled out.
+const WINDOWS_ONLY = new Set(["sh-bash", "sh-bslash", "sh-rel", "svc-bad"]);
+const active = process.platform === "win32" ? cases : cases.filter(([name]) => !WINDOWS_ONLY.has(name));
+
+for (const [name, code, expect] of active) {
   const res = await h({ toolName: "fabric_exec", input: { code } }, mainCtx);
   const msg: string = res?.additionalContext ?? res?.reason ?? "";
   const ok = (expect === "-" ? msg === "" : msg.includes(expect)) && (BLOCKED.has(name) === !!res?.block);
@@ -145,12 +153,27 @@ if (!streakOk) failed++;
 console.log((streakOk ? "ok  " : "FAIL") + " host-streak => " + JSON.stringify(streak.map((r) => r?.additionalContext ?? null)));
 
 // briefing: fires on the first before_agent_start of a session, then stays quiet.
+const skillFixture = join(tmpdir(), "omp-fabric-skill-fixture.md");
+writeFileSync(skillFixture, "---\nname: fabric-exec\n---\nFIXTURE_BODY_MARKER\n", "utf8");
+process.env.OMP_FABRIC_SKILL = skillFixture;
 await onSessionStart?.();
 const b1 = await onStart?.({}, mainCtx);
 const b2 = await onStart?.({}, mainCtx);
-const briefOk = String(b1?.message?.content ?? "").includes("fabric_exec guide") && b2 === undefined;
+const briefOk =
+  String(b1?.message?.content ?? "").includes("fabric_exec guide") &&
+  String(b1?.message?.content ?? "").includes("FIXTURE_BODY_MARKER") &&
+  b2 === undefined;
 if (!briefOk) failed++;
-console.log((briefOk ? "ok  " : "FAIL") + " briefing => " + (briefOk ? "once per session, hidden" : JSON.stringify([b1, b2])));
+console.log((briefOk ? "ok  " : "FAIL") + " briefing => " + (briefOk ? "skill inlined, once per session, hidden" : JSON.stringify([b1, b2])));
+
+// A missing skill file falls back to the built-in briefing rather than injecting nothing.
+process.env.OMP_FABRIC_SKILL = join(tmpdir(), "omp-fabric-skill-does-not-exist.md");
+await onSessionStart?.();
+const bFallback = await onStart?.({}, mainCtx);
+const fallbackOk = String(bFallback?.message?.content ?? "").includes("fabric_exec briefing");
+if (!fallbackOk) failed++;
+console.log((fallbackOk ? "ok  " : "FAIL") + " briefing-fallback => " + (fallbackOk ? "built-in briefing" : JSON.stringify(bFallback)));
+process.env.OMP_FABRIC_SKILL = skillFixture;
 await onSessionStart?.();
 const subBrief = await onStart?.({}, subCtx);
 const subBriefOk = subBrief === undefined;
@@ -241,7 +264,7 @@ const tNoFabricOk = tNoFabric === undefined;
 if (!tNoFabricOk) failed++;
 console.log((tNoFabricOk ? "ok  " : "FAIL") + " ext-task-no-fabric => " + JSON.stringify(tNoFabric));
 
-const total = cases.length + hostCases.length + roleCases.length + 16;
+const total = active.length + hostCases.length + roleCases.length + 17;
 if (failed > 0) {
   console.log("\n" + failed + "/" + total + " case(s) failed");
   process.exit(1);
