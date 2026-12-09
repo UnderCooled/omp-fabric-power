@@ -7,8 +7,13 @@
   "omp": {
     "extensions": ["./src/index.ts"]
   },
+  "scripts": {
+    "test": "bun test-hook.ts",
+    "typecheck": "tsc --noEmit"
+  },
   "devDependencies": {
     "@oh-my-pi/pi-coding-agent": "^19.2.1",
-    "@types/node": "^26.6.11"
+    "@types/node": "^26.6.11",
+    "typescript": "^5.9.3"
   }
 }

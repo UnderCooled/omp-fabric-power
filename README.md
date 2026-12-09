@@ -21,7 +21,7 @@ omp plugin install github:UnderCooled/omp-fabric-power
 | `package.json` | `omp.extensions: ["./src/index.ts"]`, `files: ["src", "hooks"]` |
 | `src/index.ts` | Extension factory: schema query, `@role` bridge, host-bash interception, task suggestion, tool-roster record |
 | `hooks/pre/fabric-exec-guard.ts` | P0 hook, shipped with the package |
-| `test-hook.ts` | Guard + extension regression tests (`bun run test-hook.ts`) |
+| `test-hook.ts` | Guard + extension regression tests (`bun run test`) |
 | `tsconfig.json` | Type check (noEmit) |
 
 ## Mechanism
@@ -128,19 +128,23 @@ omp `task` children get exactly the tools in their agent definition; a plugin ca
 
 ## Engineering
 
-- **No new dependencies**: the project has no `typescript` devDependency; the global `tsc` is used (7.0.2 here)
+- `typescript` is a devDependency, so the type check is pinned and reproducible: `bun run typecheck` (`tsc --noEmit`)
 - Key options: `moduleResolution: "bundler"`, `allowImportingTsExtensions: true`, `skipLibCheck: true`, `types: ["node"]`, `lib: ["ES2022","DOM"]`
-- Command: `tsc -p tsconfig.json`
 - Verified: 0 errors; a probe `const probe: number = "x"` gives `error TS2322`, and a rerun after deleting it is clean
-- No `typecheck` script: it depends on the global tsc and breaks on another machine
 
 ## Tests
 
 ```sh
-bun run test-hook.ts
+bun install
+bun run typecheck
+bun run test
 ```
 
-Covers guard rules (including negative controls, quoted commands, host bash), streak/budget, one-shot briefing, compaction reminder, subagent silence, no-fabric silence, `@role` bridge, host bash block, and the task suggestion. 63 cases pass.
+Covers guard rules (including negative controls, quoted commands, host bash), streak/budget, one-shot briefing and its built-in fallback, compaction reminder, subagent silence, no-fabric silence, `@role` bridge, host bash block, and the task suggestion: 68 assertions, of which the four Windows-only gates (`sh-bash`, `sh-bslash`, `sh-rel`, `svc-bad`) run only on `win32`, where the rules are compiled in.
+
+The briefing reads `OMP_FABRIC_SKILL` when set, otherwise `~/.omp/agent/skills/fabric-exec/SKILL.md`, so the suite runs against a fixture instead of a machine-specific path.
+
+`.github/workflows/ci.yml` runs typecheck and tests on `ubuntu-latest` and `windows-latest` for every push to `main` and every pull request.
 
 ## Dropped / not done
 

@@ -1,4 +1,6 @@
 import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import type { HookAPI, HookContext } from "@oh-my-pi/pi-coding-agent/extensibility/hooks";
 
 // Windows-only shell traps: `bash` lands in WSL, backslash paths, supervised PATH resolution.
@@ -242,10 +244,12 @@ const REMINDER =
 // The skill file is the single source of truth: it is inlined into the first prompt of a
 // session so a model that never loaded it still starts with the full guide. Read per
 // injection, so editing the skill needs no restart.
-const SKILL_PATH = "C:/Users/unco/.omp/agent/skills/fabric-exec/SKILL.md";
+// Resolved per injection from the host environment, so no machine-specific path is baked in.
+const skillPath = (): string =>
+  process.env.OMP_FABRIC_SKILL ?? join(homedir(), ".omp", "agent", "skills", "fabric-exec", "SKILL.md");
 const briefing = (): string => {
   try {
-    const raw = readFileSync(SKILL_PATH, "utf8");
+    const raw = readFileSync(skillPath(), "utf8");
     const end = raw.indexOf("\n---", 4);
     const body = (end < 0 ? raw : raw.slice(end + 4)).trim();
     return body ? `fabric_exec guide (read once; applies to every fabric_exec call in this session)\n\n${body}` : BRIEFING;
