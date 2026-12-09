@@ -82,6 +82,10 @@ const cases: [string, string, string][] = [
   ["sh-null-bare", 'omp.bash({cmd: "adb logcat $null"})', "$null"],
   ["sh-env", 'omp.bash({cmd: "echo $env:PATH"})', "$env"],
   ["sh-cmd", 'omp.bash({cmd: "echo %PATH%"})', "%X%"],
+  ["sh-cmd-format", 'omp.bash({cmd: "date +%Y%m%d"})', "-"],
+  ["sh-bash-word", 'omp.bash({cmd: "git bash-completion --list"})', "-"],
+  ["bg-block", 'omp.bash({cmd: "bun run x & ls"})', "stdout and stderr"],
+  ["cmd-space-block", 'omp.bash({ cmd : "cd /x && ls" })', "stdout and stderr"],
   ["sh-bslash", 'omp.bash({cmd: "ls C:\\\\Users\\\\unco"})', "backslash"],
   ["sh-fslash", 'omp.bash({cmd: "adb install C:/x/y.apk"})', "-"],
   ["sh-rel", 'omp.bash({cmd: "adb install app\\\\build\\\\outputs\\\\x.apk"})', "backslash"],
@@ -111,7 +115,7 @@ const cases: [string, string, string][] = [
 ];
 
 // Cases that must be hard-blocked, not merely nudged.
-const BLOCKED = new Set(["mcp-shape", "read-match", "block-output-mode", "forward-cd", "plain", "quoted-pipe", "sh-null", "pipe-block", "redirect-block", "subshell-block"]);
+const BLOCKED = new Set(["mcp-shape", "read-match", "block-output-mode", "forward-cd", "plain", "quoted-pipe", "sh-null", "pipe-block", "redirect-block", "subshell-block", "bg-block", "cmd-space-block"]);
 
 for (const [name, code, expect] of cases) {
   const res = await h({ toolName: "fabric_exec", input: { code } }, mainCtx);
