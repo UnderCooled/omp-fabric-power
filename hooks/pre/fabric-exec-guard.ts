@@ -35,7 +35,8 @@ const readQuoted = (s: string, start: number): { v: string; end: number } => {
 
 const cmdStrings = (code: string): string[] => {
   const out: string[] = [];
-  const re = /(?:cmd:\s*|omp\.bash\(\s*)(['"`])/g;
+  // `cmd :` with a space before the colon is the same call; without `\s*` it escaped every gate.
+  const re = /(?:cmd\s*:\s*|omp\.bash\s*\(\s*)(['"`])/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(code)) !== null) {
     const { v, end } = readQuoted(code, m.index + m[0].length - 1);
@@ -51,8 +52,7 @@ const hasOmpParam = (code: string, param: string): boolean => {
   const re = new RegExp(`\\b${param}\\s*:`, "g");
   let m: RegExpExecArray | null;
   while ((m = re.exec(code)) !== null) {
-    const before = code.slice(0, m.index);
-    if (before.lastIndexOf("omp.") > before.lastIndexOf("extensions.")) return true;
+    if (code.lastIndexOf("omp.", m.index) > code.lastIndexOf("extensions.", m.index)) return true;
   }
   return false;
 };
@@ -81,20 +81,24 @@ const hitOf = (segment: string): string | undefined => {
 const hitsFor = (cmds: string[], code: string): string[] => {
   const hits = new Set<string>();
   for (const cmd of cmds) {
-      if (/&&|\|\||;/.test(unquoted(cmd))) hits.add("chain: thunk array + `for` + `if(!r.ok) break`; `map` is eager (runs all steps, no early stop); parallel: `Promise.all`; `||`: branch");
+    // Quoted spans are stripped once per command; five rules below test the same text.
+    const uq = unquoted(cmd);
+    if (/&&|\|\||;/.test(uq)) hits.add("chain: thunk array + `for` + `if(!r.ok) break`; `map` is eager (runs all steps, no early stop); parallel: `Promise.all`; `||`: branch");
 
     if (/\b(?:python3?|py|node|bun|tsx|npx)\s+[^&|;]*\.(?:py|js|mjs|cjs|ts)\b/.test(cmd)) {
       hits.add("script: print JSON, not human text; QuickJS parses JSON fast");
     }
 
     // Windows-only: brush 就是 bash，`bash` 关键字会落到 WSL Linux。
-    if (WINDOWS_HOST && /\bbash(?:\.exe)?\b/.test(unquoted(cmd))) {
+    // `(?![\w.-])` keeps `bash-completion` / `bash.rc` from reading as an invocation.
+    if (WINDOWS_HOST && /\bbash(?:\.exe)?(?![\w.-])/.test(uq)) {
       hits.add("`bash` resolves to WSL Linux here, not brush — brush already is bash; drop the `bash -c` wrapper");
     }
     // PowerShell / cmd 专有语法（各平台都不算 bash）。
-    if (/\$null\b/.test(unquoted(cmd))) hits.add("`$null` is PowerShell, not bash — use `/dev/null`");
-    if (/\$env:/.test(unquoted(cmd))) hits.add("`$env:X` is PowerShell, not bash — use `$X`");
-    if (/%[A-Za-z][A-Za-z0-9_]*%/.test(unquoted(cmd))) hits.add("`%X%` is cmd.exe, not bash — use `$X`");
+    if (/\$null\b/.test(uq)) hits.add("`$null` is PowerShell, not bash — use `/dev/null`");
+    if (/\$env:/.test(uq)) hits.add("`$env:X` is PowerShell, not bash — use `$X`");
+    // Needs both `%` delimiters and no neighbour on either side: `date +%Y%m%d` is bash.
+    if (/(?<![+%\w])%[A-Za-z][A-Za-z0-9_]*%(?![\w%])/.test(uq)) hits.add("`%X%` is cmd.exe, not bash — use `$X`");
     // Windows-only: 路径里的反斜杠在 bash 里是转义符。只认盘符绝对路径或多层相对路径 ——
     // 宽匹配（\w\\\w）会误伤正则（foo\b、a\w），已收窄。
     if (WINDOWS_HOST && (/[A-Za-z]:\\/.test(cmd) || /(?:^|[\s"'=])\w+(?:\\\w+){2,}/.test(cmd))) {
@@ -160,7 +164,7 @@ const blockingFor = (code: string): string[] => {
   // overhead - the program can split/filter/match instead. Quoted spans are stripped
   // first so `rg -e 'a|b'` is not a false positive.
   for (const cmd of cmdStrings(code)) {
-    if (/\||&&|;|<|>|\$\(|`/.test(unquoted(cmd))) {
+    if (/[|&;<>`]|\$\(|\n/.test(unquoted(cmd))) {
       out.push("shell metacharacter in `omp.bash` cmd - `output` already merges stdout and stderr, so pipes/redirects are redundant (filter/parse in the program, or `omp.read`/`omp.grep`/`omp.find`); `&&`/`;` are separate steps: separate `omp.bash` calls or a thunk array with early stop");
       break;
     }
